@@ -1,0 +1,157 @@
+package com.mobilecare.pro;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.*;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+
+public final class ProjectionService extends Service {
+    static volatile boolean active=false;
+    static volatile String status="لا توجد جلسة نشطة";
+    private static final String CHANNEL="mobilecare-sharing";
+    private HandlerThread worker;
+    private Handler handler;
+    private MediaProjection projection;
+    private VirtualDisplay display;
+    private ImageReader reader;
+    private volatile PinnedClient client;
+    private volatile boolean stopped=true;
+    private volatile long deadline;
+    private int width,height,screenWidth,screenHeight;
+    private long lastInfo;
+    private int failures;
+
+    @Override public IBinder onBind(Intent i){return null;}
+    @Override public int onStartCommand(Intent i,int flags,int startId){
+        if(i==null || "STOP".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(active)return START_NOT_STICKY;
+        try {
+            String invite=i.getStringExtra("invitation");
+            int result=i.getIntExtra("result",Activity.RESULT_CANCELED);
+            Intent data;
+            if(Build.VERSION.SDK_INT>=33)data=i.getParcelableExtra("data",Intent.class);
+            else data=i.getParcelableExtra("data");
+            if(result!=Activity.RESULT_OK||data==null)throw new IllegalArgumentException("No consent");
+            Invitation parsed=Invitation.parse(invite);
+            notification();
+            stopped=false;active=true;status="جاري الاتصال بالكمبيوتر...";
+            deadline=SystemClock.elapsedRealtime()+30*60*1000L;
+            worker=new HandlerThread("MobileCare capture");worker.start();handler=new Handler(worker.getLooper());
+            MediaProjectionManager m=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+            projection=m.getMediaProjection(result,data);
+            if(projection==null)throw new IllegalStateException("No projection");
+            projection.registerCallback(new MediaProjection.Callback(){
+                @Override public void onStop(){end("أوقف نظام Android المشاركة");}
+            },new Handler(Looper.getMainLooper()));
+            DisplayMetrics metrics=new DisplayMetrics();
+            ((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
+            screenWidth=metrics.widthPixels;screenHeight=metrics.heightPixels;
+            float scale=Math.min(1f,960f/Math.max(screenWidth,screenHeight));
+            width=Math.max(2,Math.round(screenWidth*scale));height=Math.max(2,Math.round(screenHeight*scale));
+            reader=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);
+            display=projection.createVirtualDisplay("MobileCare support",width,height,metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,handler);
+            handler.post(()->connect(parsed));
+        } catch(Exception e){end("تعذر بدء المشاركة؛ أعد المحاولة بدعوة جديدة.");}
+        return START_NOT_STICKY;
+    }
+    private void notification(){
+        NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW));
+        Intent stopIntent=new Intent(this,ProjectionService.class).setAction("STOP");
+        PendingIntent stop=PendingIntent.getService(this,1,stopIntent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("MobileCare Pro: مشاركة الشاشة").setContentText("جلسة دعم فني جارية. اضغط للإيقاف.")
+            .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف",stop).build()).build();
+        if(Build.VERSION.SDK_INT>=29)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        else startForeground(1,n);
+    }
+    private JSONObject info() throws Exception {
+        JSONObject j=new JSONObject();
+        BatteryManager bm=(BatteryManager)getSystemService(BATTERY_SERVICE);
+        int battery=bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        StatFs storage=new StatFs(Environment.getDataDirectory().getPath());
+        j.put("manufacturer",Build.MANUFACTURER);j.put("model",Build.MODEL);j.put("android",Build.VERSION.RELEASE);j.put("sdk",Build.VERSION.SDK_INT);
+        j.put("battery",battery>=0&&battery<=100?battery:-1);j.put("charging",bm.isCharging());
+        j.put("storage_total",storage.getTotalBytes());j.put("storage_free",storage.getAvailableBytes());
+        j.put("screen",screenWidth+" × "+screenHeight);
+        return j;
+    }
+    private void connect(Invitation invitation){
+        if(stopped)return;
+        try {
+            PinnedClient c=new PinnedClient(invitation);client=c;
+            JSONObject payload=new JSONObject();payload.put("code",invitation.code);payload.put("info",info());
+            c.token=c.json("/pair",payload,false).getString("token");
+            if(stopped){closeRemote(c);return;}
+            status="المشاركة نشطة • يمكنك الإيقاف في أي وقت";
+            lastInfo=SystemClock.elapsedRealtime();handler.post(this::tick);
+        }catch(Exception e){end("فشل الاقتران؛ تحقق من الدعوة والشبكة المحلية.");}
+    }
+    private void tick(){
+        if(stopped)return;
+        if(SystemClock.elapsedRealtime()>=deadline){end("انتهت مدة الجلسة");return;}
+        try{
+            long now=SystemClock.elapsedRealtime();
+            if(now-lastInfo>4000){client.json("/info",info(),true);lastInfo=now;}
+            byte[] frame=capture();
+            if(frame!=null&&!stopped)client.post("/frame",frame,"image/jpeg",true);
+            failures=0;
+        }catch(PinnedClient.SessionEnded e){end("تم إنهاء الجلسة من الكمبيوتر");return;}
+        catch(Exception e){if(++failures>=2){end("انقطع الاتصال؛ تم إيقاف المشاركة");return;}}
+        if(!stopped)handler.postDelayed(this::tick,650);
+    }
+    private byte[] capture(){
+        ImageReader r=reader;if(r==null)return null;
+        try(Image image=r.acquireLatestImage()){
+            if(image==null)return null;
+            Image.Plane p=image.getPlanes()[0];
+            if(p.getPixelStride()!=4)return null;
+            java.nio.ByteBuffer source=p.getBuffer();
+            java.nio.ByteBuffer pixels=java.nio.ByteBuffer.allocate(width*height*4);
+            byte[] row=new byte[width*4];int base=source.position();
+            for(int y=0;y<height;y++){
+                int offset=base+y*p.getRowStride();
+                if(offset+row.length>source.limit())return null;
+                source.position(offset);source.get(row);pixels.put(row);
+            }
+            pixels.flip();
+            Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            try{
+                bitmap.copyPixelsFromBuffer(pixels);
+                ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,65,out);
+                return out.size()<=2_000_000?out.toByteArray():null;
+            }finally{bitmap.recycle();}
+        }
+    }
+    private void closeRemote(PinnedClient c){try{if(c!=null&&!c.token.isEmpty())c.json("/stop",new JSONObject(),true);}catch(Exception ignored){}}
+    private void end(String message){status=message;stopped=true;stopSelf();}
+    @Override public void onDestroy(){
+        stopped=true;active=false;
+        if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
+        if(handler!=null)handler.removeCallbacksAndMessages(null);
+        // Release the capture resources on the same worker to avoid racing an acquired Image.
+        MediaProjection mp=projection;VirtualDisplay vd=display;ImageReader ir=reader;PinnedClient c=client;
+        projection=null;display=null;reader=null;
+        Runnable clean=()->{
+            if(vd!=null)vd.release();if(ir!=null)ir.close();if(mp!=null)mp.stop();
+            closeRemote(c);
+        };
+        if(handler!=null){handler.post(clean);worker.quitSafely();}else clean.run();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        super.onDestroy();
+    }
+}
