@@ -28,10 +28,13 @@ public final class ProjectionService extends Service {
     private ImageReader reader;
     private volatile PinnedClient client;
     private volatile boolean stopped=true;
+    private volatile boolean controlRequested=false, fullDisplayVerified=false;
     private volatile long deadline;
     private int width,height,screenWidth,screenHeight;
     private long lastInfo;
     private int failures;
+    private byte[] lastFrame;
+    private long lastFrameSent;
 
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
@@ -45,6 +48,8 @@ public final class ProjectionService extends Service {
             else data=i.getParcelableExtra("data");
             if(result!=Activity.RESULT_OK||data==null)throw new IllegalArgumentException("No consent");
             Invitation parsed=Invitation.parse(invite);
+            controlRequested=i.getBooleanExtra("control",false)&&TouchService.available();
+            fullDisplayVerified=Build.VERSION.SDK_INT<34;
             notification();
             stopped=false;active=true;status="جاري الاتصال بالكمبيوتر...";
             deadline=SystemClock.elapsedRealtime()+30*60*1000L;
@@ -54,6 +59,10 @@ public final class ProjectionService extends Service {
             if(projection==null)throw new IllegalStateException("No projection");
             projection.registerCallback(new MediaProjection.Callback(){
                 @Override public void onStop(){end("أوقف نظام Android المشاركة");}
+                @Override public void onCapturedContentResize(int w,int h){
+                    // If the captured region no longer matches the full display, revoke touch.
+                    fullDisplayVerified=w==screenWidth && h==screenHeight;
+                }
             },new Handler(Looper.getMainLooper()));
             DisplayMetrics metrics=new DisplayMetrics();
             ((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
@@ -74,7 +83,7 @@ public final class ProjectionService extends Service {
         PendingIntent stop=PendingIntent.getService(this,1,stopIntent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("MobileCare Pro: مشاركة الشاشة").setContentText("جلسة دعم فني جارية. اضغط للإيقاف.")
+            .setContentTitle(controlRequested?"MobileCare: مشاركة وتحكم باللمس":"MobileCare Pro: مشاركة الشاشة").setContentText("جلسة دعم فني مرئية. اضغط إيقاف لإنهائها.")
             .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف",stop).build()).build();
         if(Build.VERSION.SDK_INT>=29)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         else startForeground(1,n);
@@ -97,7 +106,7 @@ public final class ProjectionService extends Service {
             JSONObject payload=new JSONObject();payload.put("code",invitation.code);payload.put("info",info());
             c.token=c.json("/pair",payload,false).getString("token");
             if(stopped){closeRemote(c);return;}
-            status="المشاركة نشطة • يمكنك الإيقاف في أي وقت";
+            status=controlRequested?"المشاركة نشطة • تم السماح بالتحكم لهذه الجلسة":"المشاركة نشطة • عرض فقط";
             lastInfo=SystemClock.elapsedRealtime();handler.post(this::tick);
         }catch(Exception e){end("فشل الاقتران؛ تحقق من الدعوة والشبكة المحلية.");}
     }
@@ -108,11 +117,31 @@ public final class ProjectionService extends Service {
             long now=SystemClock.elapsedRealtime();
             if(now-lastInfo>4000){client.json("/info",info(),true);lastInfo=now;}
             byte[] frame=capture();
-            if(frame!=null&&!stopped)client.post("/frame",frame,"image/jpeg",true);
+            if(frame!=null)lastFrame=frame;
+            if(!stopped && (frame!=null || (controlRequested && canControl() && lastFrame!=null && now-lastFrameSent>1300))){
+                byte[] outgoing=frame!=null?frame:lastFrame;
+                client.post("/frame",outgoing,"image/jpeg",true);lastFrameSent=now;
+            }
+            if(controlRequested){
+            boolean ready=canControl();
+            JSONObject poll=new JSONObject().put("ready",ready);
+            JSONObject answer=client.json("/control/poll",poll,true);
+            JSONObject command=answer.optJSONObject("command");
+            if(command!=null && ready && canControl())TouchService.deliver(command,this::canControl,screenWidth,screenHeight);
+            }
             failures=0;
         }catch(PinnedClient.SessionEnded e){end("تم إنهاء الجلسة من الكمبيوتر");return;}
         catch(Exception e){if(++failures>=2){end("انقطع الاتصال؛ تم إيقاف المشاركة");return;}}
         if(!stopped)handler.postDelayed(this::tick,650);
+    }
+    private boolean canControl(){
+        if(stopped||!controlRequested||!fullDisplayVerified||!TouchService.available()||SystemClock.elapsedRealtime()>=deadline)return false;
+        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
+        KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        if(power==null || !power.isInteractive() || lock==null || lock.isKeyguardLocked())return false;
+        DisplayMetrics current=new DisplayMetrics();
+        ((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(current);
+        return current.widthPixels==screenWidth && current.heightPixels==screenHeight;
     }
     private byte[] capture(){
         ImageReader r=reader;if(r==null)return null;
@@ -141,6 +170,8 @@ public final class ProjectionService extends Service {
     private void end(String message){status=message;stopped=true;stopSelf();}
     @Override public void onDestroy(){
         stopped=true;active=false;
+        if(controlRequested)TouchService.disableAfterSession();
+        controlRequested=false;fullDisplayVerified=false;lastFrame=null;
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
         if(handler!=null)handler.removeCallbacksAndMessages(null);
         // Release the capture resources on the same worker to avoid racing an acquired Image.
