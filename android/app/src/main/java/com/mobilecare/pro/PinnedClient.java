@@ -43,7 +43,7 @@ final class PinnedClient {
     JSONObject post(String path,byte[] bytes,String mime,boolean authorized) throws Exception {
         HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+invitation.address+path).openConnection();
         c.setSSLSocketFactory(ssl.getSocketFactory()); // Default hostname validation remains enabled.
-        c.setInstanceFollowRedirects(false); c.setConnectTimeout(4000); c.setReadTimeout(4000);
+        c.setInstanceFollowRedirects(false); c.setConnectTimeout(4000); c.setReadTimeout(path.startsWith("/files/")?20000:4000);
         c.setRequestMethod("POST"); c.setDoOutput(true); c.setUseCaches(false);
         c.setRequestProperty("Content-Type",mime);c.setFixedLengthStreamingMode(bytes.length);
         if(authorized)c.setRequestProperty("Authorization","Bearer "+token);
@@ -54,7 +54,7 @@ final class PinnedClient {
             if(status!=200)throw new java.io.IOException("HTTP "+status);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] chunk=new byte[1024]; int n;
-                while((n=in.read(chunk))!=-1){if(out.size()+n>8192)throw new java.io.IOException("Large response");out.write(chunk,0,n);}
+                while((n=in.read(chunk))!=-1){if(out.size()+n>(path.startsWith("/files/")?15*1024*1024:8192))throw new java.io.IOException("Large response");out.write(chunk,0,n);}
                 return new JSONObject(out.toString("UTF-8"));
             }
         }finally{c.disconnect();}

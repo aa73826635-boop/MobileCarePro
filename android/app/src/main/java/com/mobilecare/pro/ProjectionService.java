@@ -34,6 +34,7 @@ public final class ProjectionService extends Service {
     private long lastInfo;
     private int failures;
     private byte[] lastFrame;
+    private FolderAccess files;
     private long lastFrameSent;
 
     @Override public IBinder onBind(Intent i){return null;}
@@ -49,6 +50,8 @@ public final class ProjectionService extends Service {
             if(result!=Activity.RESULT_OK||data==null)throw new IllegalArgumentException("No consent");
             Invitation parsed=Invitation.parse(invite);
             controlRequested=i.getBooleanExtra("control",false)&&TouchService.available();
+            android.net.Uri tree=i.getParcelableExtra("folder");
+            if(tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
             fullDisplayVerified=Build.VERSION.SDK_INT<34;
             notification();
             stopped=false;active=true;status="جاري الاتصال بالكمبيوتر...";
@@ -124,15 +127,34 @@ public final class ProjectionService extends Service {
             }
             if(controlRequested){
             boolean ready=canControl();
-            JSONObject poll=new JSONObject().put("ready",ready);
+            JSONObject poll=new JSONObject().put("ready",ready).put("keyboard",ready&&RemoteKeyboard.ready());
             JSONObject answer=client.json("/control/poll",poll,true);
             JSONObject command=answer.optJSONObject("command");
-            if(command!=null && ready && canControl())TouchService.deliver(command,this::canControl,screenWidth,screenHeight);
+            if(command!=null && ready && canControl()){
+                String kind=command.optString("kind");
+                if(kind.equals("type")||kind.equals("erase"))RemoteKeyboard.deliver(command,this::canControl);
+                else TouchService.deliver(command,this::canControl,screenWidth,screenHeight);
+            }
+            }
+            if(files!=null){
+                boolean fileReady=canManageFiles();
+                JSONObject response=client.json("/files/poll",new JSONObject().put("ready",fileReady),true);
+                JSONObject job=response.optJSONObject("job");
+                if(job!=null&&fileReady&&canManageFiles()){
+                    JSONObject result=files.execute(job,this::canManageFiles);
+                    if(!stopped)client.json("/files/result",result,true);
+                }
             }
             failures=0;
         }catch(PinnedClient.SessionEnded e){end("تم إنهاء الجلسة من الكمبيوتر");return;}
         catch(Exception e){if(++failures>=2){end("انقطع الاتصال؛ تم إيقاف المشاركة");return;}}
         if(!stopped)handler.postDelayed(this::tick,650);
+    }
+    private boolean canManageFiles(){
+        if(stopped||files==null||SystemClock.elapsedRealtime()>=deadline)return false;
+        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
+        KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        return power!=null&&power.isInteractive()&&lock!=null&&!lock.isKeyguardLocked();
     }
     private boolean canControl(){
         if(stopped||!controlRequested||!fullDisplayVerified||!TouchService.available()||SystemClock.elapsedRealtime()>=deadline)return false;
@@ -171,7 +193,7 @@ public final class ProjectionService extends Service {
     @Override public void onDestroy(){
         stopped=true;active=false;
         if(controlRequested)TouchService.disableAfterSession();
-        controlRequested=false;fullDisplayVerified=false;lastFrame=null;
+        controlRequested=false;fullDisplayVerified=false;lastFrame=null;files=null;
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
         if(handler!=null)handler.removeCallbacksAndMessages(null);
         // Release the capture resources on the same worker to avoid racing an acquired Image.
