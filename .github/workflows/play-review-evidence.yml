@@ -1,0 +1,67 @@
+name: MobileCare Pro Play review evidence (isolated emulator)
+on:
+  push:
+    branches: [play-review-evidence-v06]
+    paths: ['.github/workflows/play-review-evidence.yml', 'review-evidence/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build actual Android application and companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${RUNNER_TEMP}/mobilecare-android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl --fail --location --retry 3 --output "${RUNNER_TEMP}/android-cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "${RUNNER_TEMP}/android-cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          gradle -p android --no-daemon :app:assembleDebug
+          (cd review-companion; go build -o mobilecare .)
+      - name: Boot clean emulator and execute opt-in session test
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd --force --name MobileCareReview --package 'system-images;android-35;google_apis;x86_64'
+          emulator -avd MobileCareReview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          export REVIEW_HOST_IP=$(hostname -I | awk '{print $1}')
+          python3 review-evidence/run.py
+      - name: Package genuine screenshots and recordings (including partial evidence on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-review-evidence-v06
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
