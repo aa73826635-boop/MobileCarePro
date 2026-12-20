@@ -28,7 +28,7 @@ public final class ProjectionService extends Service {
     private ImageReader reader;
     private volatile PinnedClient client;
     private volatile boolean stopped=true;
-    private volatile boolean controlRequested=false, fullDisplayVerified=false;
+    private volatile boolean controlRequested=false, fullDisplayVerified=false, keepAccess=false;
     private volatile long deadline;
     private int width,height,screenWidth,screenHeight;
     private long lastInfo;
@@ -50,6 +50,7 @@ public final class ProjectionService extends Service {
             if(result!=Activity.RESULT_OK||data==null)throw new IllegalArgumentException("No consent");
             Invitation parsed=Invitation.parse(invite);
             controlRequested=i.getBooleanExtra("control",false)&&TouchService.available();
+            keepAccess=controlRequested && i.getBooleanExtra("keepAccess",false);
             android.net.Uri tree=i.getParcelableExtra("folder");
             if(tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
             fullDisplayVerified=Build.VERSION.SDK_INT<34;
@@ -157,7 +158,7 @@ public final class ProjectionService extends Service {
         return power!=null&&power.isInteractive()&&lock!=null&&!lock.isKeyguardLocked();
     }
     private boolean canControl(){
-        if(stopped||!controlRequested||!fullDisplayVerified||!TouchService.available()||SystemClock.elapsedRealtime()>=deadline)return false;
+        if(stopped||!controlRequested||!fullDisplayVerified||!TouchService.controlWindowAllowed()||SystemClock.elapsedRealtime()>=deadline)return false;
         PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
         KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
         if(power==null || !power.isInteractive() || lock==null || lock.isKeyguardLocked())return false;
@@ -192,8 +193,8 @@ public final class ProjectionService extends Service {
     private void end(String message){status=message;stopped=true;stopSelf();}
     @Override public void onDestroy(){
         stopped=true;active=false;
-        if(controlRequested)TouchService.disableAfterSession();
-        controlRequested=false;fullDisplayVerified=false;lastFrame=null;files=null;
+        if(controlRequested&&!keepAccess)TouchService.disableAfterSession();
+        controlRequested=false;keepAccess=false;fullDisplayVerified=false;lastFrame=null;files=null;
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
         if(handler!=null)handler.removeCallbacksAndMessages(null);
         // Release the capture resources on the same worker to avoid racing an acquired Image.

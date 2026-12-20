@@ -17,9 +17,22 @@ public final class TouchService extends AccessibilityService {
     private static volatile TouchService instance;
     private final Handler main=new Handler(Looper.getMainLooper());
     private boolean gestureBusy=false;
+    private volatile String foregroundPackage="";
 
     @Override protected void onServiceConnected(){super.onServiceConnected();instance=this;}
-    @Override public void onAccessibilityEvent(AccessibilityEvent event){ /* no collection */ }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event){
+        // Keep only the latest package name locally, never send it or inspect UI nodes.
+        if(event!=null && event.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            foregroundPackage=event.getPackageName()==null?"":event.getPackageName().toString();
+    }
+    static boolean controlWindowAllowed(){
+        TouchService s=instance;
+        if(s==null)return false;
+        String p=s.foregroundPackage.toLowerCase(java.util.Locale.ROOT);
+        return !p.isEmpty() && !p.equals("android") && !p.equals("com.android.systemui") &&
+               !p.equals("com.android.settings") && !p.contains("permissioncontroller") &&
+               !p.contains("packageinstaller") && !p.contains("settings");
+    }
     @Override public void onInterrupt(){gestureBusy=false;}
     @Override public void onDestroy(){if(instance==this)instance=null;super.onDestroy();}
     static boolean available(){return instance!=null;}
@@ -31,7 +44,7 @@ public final class TouchService extends AccessibilityService {
         TouchService s=instance;
         if(s==null)return;
         s.main.post(()->{
-            if(instance!=s || !gate.stillAllowed() || s.gestureBusy || width<2 || height<2)return;
+            if(instance!=s || !controlWindowAllowed() || !gate.stillAllowed() || s.gestureBusy || width<2 || height<2)return;
             try{s.execute(cmd,gate,width,height);}catch(Exception ignored){s.gestureBusy=false;}
         });
     }
