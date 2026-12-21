@@ -32,3 +32,22 @@ jobs:
         with:
           name: mobilecare-v011-windows
           path: out
+
+      - name: Experimental Linux and macOS desktop builds
+        working-directory: review-companion
+        if: ${{ hashFiles('review-companion/assets/v011.sha256') != '' }}
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p ../other-desktops
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../other-desktops/MobileCarePro-Ultimate-Linux-x64 .
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -tags embeddedapk -o ../other-desktops/MobileCarePro-Ultimate-macOS-arm64 .
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../other-desktops/MobileCarePro-Ultimate-macOS-x64 .
+          printf '%s\n' 'Experimental cross-compiled desktop companions, not tested on physical systems. Local workshop dashboard and screen-view connectivity; Windows maintenance and USB distribution buttons are not supported on these OSes. macOS binaries are unsigned; system security policies may prevent launch. Not an iOS app.' > ../other-desktops/README.txt
+          (cd ../other-desktops && sha256sum MobileCarePro-* > SHA256SUMS.txt)
+          tar -czf ../MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz -C ../other-desktops .
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz') != '' }}
+        with:
+          name: mobilecare-v011-other-desktops
+          path: MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz
