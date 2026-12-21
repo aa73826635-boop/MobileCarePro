@@ -133,6 +133,14 @@ try:
         shell('input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
         shell('input','text',shlex.quote(invite)); shell('input','keyevent','4'); time.sleep(1)
         tap('أسمح بالتحكم باللمس لهذا الاتصال فقط',scroll=True)
+        root=hierarchy()
+        c=next((n for n in root.iter('node') if 'أسمح بالتحكم باللمس' in n.get('text','')),None)
+        if c is None or c.get('checked')!='true':
+            if c is None: raise RuntimeError('Control checkbox not visible')
+            b=[int(x) for x in re.findall(r'\d+',c.get('bounds',''))]
+            shell('input','tap',str(b[0]+36),str((b[1]+b[3])//2)); time.sleep(.5)
+            root=hierarchy(); c=next((n for n in root.iter('node') if 'أسمح بالتحكم باللمس' in n.get('text','')),None)
+            if c is None or c.get('checked')!='true': raise RuntimeError('Consent checkbox not checked')
         tap('موافقة وبدء مشاركة الشاشة',scroll=True,tries=8)
         # Seven-digit invite; automatic discovery first, and the documented
         # manual local-address discovery fallback if emulator NAT blocks UDP broadcast.
@@ -152,7 +160,9 @@ try:
         # Notification dialog (first run), then platform MediaProjection consent.
         if find(['Allow','ALLOW']): tap(['Allow','ALLOW'])
         # On current Android versions this is a separate OS confirmation.
-        tap(['Start now','Start recording or casting','Start recording','Share screen','Start sharing'],tries=8)
+        if find(['A single app']):
+            tap('A single app'); tap(['Entire screen','Entire display'])
+        tap(['Start','Start now','Start sharing','Share screen'],tries=8)
         status=wait_status(lambda s:s['connected'] and s['has_frame'])
         shot('04-active-session.png'); (OUT/'desktop-received-frame.jpg').write_bytes(api('/frame',raw=True))
         status=wait_status(lambda s:s['control_ready'])
