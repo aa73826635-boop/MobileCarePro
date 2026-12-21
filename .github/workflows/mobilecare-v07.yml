@@ -93,3 +93,5 @@ jobs:
           path: evidence/
           if-no-files-found: warn
           retention-days: 7
+
+# Retry evidence after recovering the visible invitation UI.
