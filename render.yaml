@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: mobilecare-pairing-beta
+    runtime: node
+    plan: free
+    rootDir: relay
+    buildCommand: npm test
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: off
