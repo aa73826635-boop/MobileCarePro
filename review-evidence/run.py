@@ -109,6 +109,7 @@ try:
     shell('input','swipe','540','550','540','1600','300')
     # Update the invitation immediately before a session, since it expires.
     invite=api('/new',{})['pair']
+    if not re.fullmatch(r'[0-9]{7}',invite):raise RuntimeError('Not a seven-digit invitation')
     root=hierarchy(); field=next((n for n in root.iter('node') if n.get('class')=='android.widget.EditText'),None)
     if field is None: raise RuntimeError('Invitation input not visible')
     b=[int(x) for x in re.findall(r'\d+',field.get('bounds',''))]
@@ -117,13 +118,27 @@ try:
         shell('input','text',shlex.quote(invite)); shell('input','keyevent','4'); time.sleep(1)
         tap('أسمح بالتحكم باللمس لهذا الاتصال فقط',scroll=True)
         tap('موافقة وبدء مشاركة الشاشة',scroll=True,tries=8)
-        tap('السماح بالتحكم والمشاركة'); time.sleep(1)
+        # Seven-digit invite; automatic discovery first, and the documented
+        # manual local-address discovery fallback if emulator NAT blocks UDP broadcast.
+        time.sleep(4)
+        if find(['لم يتم العثور على الكمبيوتر']):
+            tap('بحث بعنوان الكمبيوتر')
+            root=hierarchy(); field=next(n for n in root.iter('node') if n.get('class')=='android.widget.EditText')
+            b=[int(x) for x in re.findall(r'\d+',field.get('bounds',''))]
+            shell('input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+            shell('input','text',os.environ['REVIEW_HOST_IP']); shell('input','keyevent','4');tap('بحث');time.sleep(4)
+        # Do not blindly approve a discovered candidate: verify the exact
+        # short fingerprint displayed by the real companion first.
+        label=api('/status')['verification']
+        if not find([label]):raise RuntimeError('Computer verification label missing or mismatched')
+        shot('03-computer-verification.png');time.sleep(2)
+        tap('البصمة مطابقة، متابعة'); time.sleep(1)
         # Notification dialog (first run), then platform MediaProjection consent.
         if find(['Allow','ALLOW']): tap(['Allow','ALLOW'])
         # On current Android versions this is a separate OS confirmation.
         tap(['Start now','Start recording or casting','Start recording','Share screen','Start sharing'],tries=8)
         status=wait_status(lambda s:s['connected'] and s['has_frame'])
-        shot('03-active-session.png'); (OUT/'desktop-received-frame.jpg').write_bytes(api('/frame',raw=True))
+        shot('04-active-session.png'); (OUT/'desktop-received-frame.jpg').write_bytes(api('/frame',raw=True))
         status=wait_status(lambda s:s['control_ready'])
         api('/control',{'kind':'home','revision':status['revision']})
         time.sleep(2)
@@ -133,10 +148,10 @@ try:
         (OUT/'desktop-frame-after-remote-home.jpg').write_bytes(api('/frame',raw=True)); time.sleep(2)
         # Test-user operates the system UI, not the remote service.
         shell('cmd','statusbar','expand-notifications'); time.sleep(2)
-        shot('04-visible-session-notification.png'); time.sleep(2)
+        shot('05-visible-session-notification.png'); time.sleep(2)
         tap('إيقاف',tries=5)
         wait_status(lambda s:not s['connected']); time.sleep(2)
-    shell('am','start','-n',APP); time.sleep(2); shot('05-session-ended.png')
+    shell('am','start','-n',APP); time.sleep(2); shot('06-session-ended.png')
     (OUT/'VERIFIED.txt').write_text('Actual APK launched on Android emulator; disclosure refusal and acceptance, normal system accessibility consent, MediaProjection consent, receipt of a genuine live screen frame, remote Home action and notification Stop verified. No production user data.\n')
 finally:
     companion.terminate()
