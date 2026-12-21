@@ -1,0 +1,38 @@
+name: Build Windows companion with verified stable APK
+on:
+  push:
+    branches: [mobilecare-v091-stable-signing]
+    paths: ['.github/workflows/mobilecare-v091-windows.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Embed exact signed public APK and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p review-companion/assets artifact
+          curl --fail --location --retry 3 -o review-companion/assets/MobileCarePro-Android.apk https://github.com/aa73826635-boop/MobileCarePro/releases/download/v0.9.1-beta/MobileCarePro-v0.9.1-Android.apk
+          echo "c35931fce0ba9141ae027283c9e7eeee5fbd295a5d15d7abcf41c3948fda1897  review-companion/assets/MobileCarePro-Android.apk" | sha256sum -c -
+          (cd review-companion; go test -tags embeddedapk ./...; GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags embeddedapk -trimpath -ldflags="-s -w" -o ../artifact/MobileCarePro-v0.9.1-Windows-x64.exe .)
+          python3 - <<'PY'
+          from pathlib import Path
+          apk=Path('review-companion/assets/MobileCarePro-Android.apk').read_bytes()
+          exe=Path('artifact/MobileCarePro-v0.9.1-Windows-x64.exe').read_bytes()
+          assert apk in exe, 'APK not embedded'
+          assert exe[:2]==b'MZ'
+          PY
+          (cd artifact; sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilecare-v091-windows
+          path: artifact/
+          if-no-files-found: error
