@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         Button restrictedHelp=d.button(touch,"مساعدة: الإذن المقيّد",false);
         restrictedHelp.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الإعدادات المقيّدة")
             .setMessage("إذا منع Android تفعيل إمكانية الوصول بعد تثبيت APK، يمكنك فتح معلومات التطبيق. إذا ظهر خيار السماح بالإعدادات المقيّدة ضمن القائمة، اتخذ القرار بنفسك بعد قراءة تحذير النظام. ثم ارجع إلى إمكانية الوصول. يمكنك أيضًا استخدام عرض الشاشة دون هذه الصلاحية أو صيانة Windows. لا يغيّر MobileCare إعدادات الأمان تلقائيًا.")
-            .setNegativeButton("إلغاء",null).setPositiveButton("معلومات التطبيق",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).show());
+            .setNegativeButton("إلغاء",null).setPositiveButton("معلومات التطبيق",(dialog,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).show());
 
         controlConsent=d.check("السماح بالتحكم لهذه الجلسة فقط");d.add(touch,controlConsent,6);
         keepAccess=d.check("الاحتفاظ بالإذن بعد انتهاء الجلسة (اختياري)");d.add(touch,keepAccess,0);
@@ -131,11 +131,11 @@ public final class MainActivity extends Activity {
         Button privacy=d.button(about,"سياسة الخصوصية",false);
         privacy.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("سياسة الخصوصية")
             .setMessage("تُرسل الشاشة ومعلومات الجهاز والمجلد المختار (عند السماح) إلى الكمبيوتر الذي تختاره على الشبكة المحلية عبر HTTPS. لا خادم سحابي ولا إعلانات أو تحليلات. التحكم مرتبط بموافقتك على كل جلسة. لا تُقرأ نصوص التطبيقات عبر خدمة إمكانية الوصول. الدعم: aa73826635@gmail.com")
-            .setNegativeButton("إغلاق",null).setPositiveButton("قراءة السياسة الكاملة",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PRIVACY_URL)));}catch(Exception e){Toast.makeText(this,PRIVACY_URL,Toast.LENGTH_LONG).show();}}).show());
+            .setNegativeButton("إغلاق",null).setPositiveButton("قراءة السياسة الكاملة",(dialog,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PRIVACY_URL)));}catch(Exception e){Toast.makeText(this,PRIVACY_URL,Toast.LENGTH_LONG).show();}}).show());
 
         Button developer=d.button(about,"معلومات المطوّر",false);
         developer.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الشرماني تك — MobileCare Pro")
-            .setItems(new String[]{"الهاتف: +966547435058","واتساب: +966547435058","سناب: br_7720","تيك توك: br_7720","البريد: aa73826635@gmail.com"},(d,n)->{
+            .setItems(new String[]{"الهاتف: +966547435058","واتساب: +966547435058","سناب: br_7720","تيك توك: br_7720","البريد: aa73826635@gmail.com"},(dialog,n)->{
                 String[] links={"tel:+966547435058","https://wa.me/966547435058","https://www.snapchat.com/add/br_7720","https://www.tiktok.com/@br_7720","mailto:aa73826635@gmail.com"};
                 try{startActivity(new Intent(n==0?Intent.ACTION_DIAL:Intent.ACTION_VIEW,Uri.parse(links[n])));}catch(Exception e){Toast.makeText(this,"لا يوجد تطبيق لفتح الرابط",Toast.LENGTH_SHORT).show();}
             }).setNegativeButton("إغلاق",null).show());
