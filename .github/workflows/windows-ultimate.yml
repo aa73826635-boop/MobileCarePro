@@ -1,7 +1,7 @@
-name: MobileCare 0.11 Windows
+name: MobileCare 0.12 Windows
 on:
   push:
-    branches: [mobilecare-v011-ultimate]
+    branches: [mobilecare-v012-diagnostics]
     paths:
       - 'review-companion/**'
       - '.github/workflows/windows-ultimate.yml'
@@ -19,23 +19,23 @@ jobs:
       - working-directory: review-companion
         run: go test ./...
       - working-directory: review-companion
-        if: ${{ hashFiles('review-companion/assets/v011.sha256') != '' }}
+        if: ${{ hashFiles('review-companion/assets/v012.sha256') != '' }}
         run: |
-          sha256sum -c assets/v011.sha256
+          sha256sum -c assets/v012.sha256
           go test -tags embeddedapk ./...
           mkdir -p ../out
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../out/MobileCarePro-v0.11-Windows-x64.exe .
-          python3 -c "from pathlib import Path; assert Path('assets/MobileCarePro-Android.apk').read_bytes() in Path('../out/MobileCarePro-v0.11-Windows-x64.exe').read_bytes()"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../out/MobileCarePro-v0.12-Windows-x64.exe .
+          python3 -c "from pathlib import Path; assert Path('assets/MobileCarePro-Android.apk').read_bytes() in Path('../out/MobileCarePro-v0.12-Windows-x64.exe').read_bytes()"
           (cd ../out && sha256sum *.exe > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
-        if: ${{ hashFiles('review-companion/assets/v011.sha256') != '' }}
+        if: ${{ hashFiles('review-companion/assets/v012.sha256') != '' }}
         with:
-          name: mobilecare-v011-windows
+          name: mobilecare-v012-windows
           path: out
 
       - name: Experimental Linux and macOS desktop builds
         working-directory: review-companion
-        if: ${{ hashFiles('review-companion/assets/v011.sha256') != '' }}
+        if: ${{ hashFiles('review-companion/assets/v012.sha256') != '' }}
         continue-on-error: true
         run: |
           set -e
@@ -45,9 +45,9 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../other-desktops/MobileCarePro-Ultimate-macOS-x64 .
           printf '%s\n' 'Experimental cross-compiled desktop companions, not tested on physical systems. Local workshop dashboard and screen-view connectivity; Windows maintenance and USB distribution buttons are not supported on these OSes. macOS binaries are unsigned; system security policies may prevent launch. Not an iOS app.' > ../other-desktops/README.txt
           (cd ../other-desktops && sha256sum MobileCarePro-* > SHA256SUMS.txt)
-          tar -czf ../MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz -C ../other-desktops .
+          tar -czf ../MobileCarePro-Ultimate-v0.12-Other-Desktops.tar.gz -C ../other-desktops .
       - uses: actions/upload-artifact@v4
-        if: ${{ hashFiles('MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz') != '' }}
+        if: ${{ hashFiles('MobileCarePro-Ultimate-v0.12-Other-Desktops.tar.gz') != '' }}
         with:
-          name: mobilecare-v011-other-desktops
-          path: MobileCarePro-Ultimate-v0.11-Other-Desktops.tar.gz
+          name: mobilecare-v012-other-desktops
+          path: MobileCarePro-Ultimate-v0.12-Other-Desktops.tar.gz

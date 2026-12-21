@@ -21,3 +21,11 @@ screen and touch tests, reported battery/temperature/storage/RAM, available
 sensor values, sound, vibration and camera app launch. The rule-based troubleshooting
 guide does not call an AI service. Internet screen viewing remains separate and
 view-only. No iOS client or unattended access is included.
+
+### 0.12 experimental follow-up
+- Local optional workshop owner/technician accounts (after setup, workshop API requires a session; technicians are read-only, only assigned orders, without financial fields or phone numbers). The same Windows user still has filesystem access. No cloud customer database.
+- Optional local Ollama integration, explicitly selected installed model (manual input only), no automatic execution, no cloud API key or paid service. The rules assistant still works without Ollama.
+- Read-only problem-device/driver and iPhone USB detection, Windows optional driver update UI.
+- Android internet relay HTTPS health check, initiated by the device owner.
+- Native iOS diagnostic SwiftUI source only; no full-device iOS control, no signed IPA.
+- Existing attended, encrypted internet screen sharing and LAN controls are unchanged.

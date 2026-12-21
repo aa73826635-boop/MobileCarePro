@@ -1,0 +1,14 @@
+name: iOS diagnostic source check
+on:
+  push:
+    branches: [mobilecare-v012-diagnostics]
+    paths: ['ios/**', '.github/workflows/ios-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios16.0-simulator -swift-version 5 -parse-as-library -typecheck ios/MobileCareDiagnostics/MobileCareDiagnosticsApp.swift

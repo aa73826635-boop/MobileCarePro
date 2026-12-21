@@ -134,6 +134,8 @@ func powershellDiagnostic(kind string)(string,error){
   "system":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $os=Get-CimInstance Win32_OperatingSystem; $c=Get-CimInstance Win32_ComputerSystem; $p=Get-CimInstance Win32_Processor | Select-Object -First 1; [PSCustomObject]@{Windows=$os.Caption;Build=$os.BuildNumber;MemoryGB=[Math]::Round($c.TotalPhysicalMemory/1GB,2);FreeMemoryGB=[Math]::Round($os.FreePhysicalMemory/1MB,2);CPU=$p.Name;CPULoad=$p.LoadPercentage;Manufacturer=$c.Manufacturer;Model=$c.Model}|ConvertTo-Json`,
   "disks":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"|ForEach-Object{[PSCustomObject]@{Drive=$_.DeviceID;TotalGB=[Math]::Round($_.Size/1GB,2);FreeGB=[Math]::Round($_.FreeSpace/1GB,2)}}|ConvertTo-Json -Depth 3`,
   "usb":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-PnpDevice -PresentOnly|Where-Object {$_.Class -in @('USB','WPD','AndroidUsbDeviceClass','Ports','Image') -or $_.FriendlyName -match 'Apple|iPhone|Android|Qualcomm|MediaTek|Samsung|Unisoc|Spreadtrum'}|Select-Object -First 100 Status,Class,FriendlyName|ConvertTo-Json -Depth 3`,
+  "drivers":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_PnPEntity | Where-Object {$_.ConfigManagerErrorCode -ne 0 -and $_.Present -ne $false} | Select-Object -First 100 Name,PNPClass,Manufacturer,ConfigManagerErrorCode,Status | ConvertTo-Json -Depth 3`,
+  "iphone":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-PnpDevice -PresentOnly | Where-Object {$_.FriendlyName -match 'Apple|iPhone|iPad|iPod'} | Select-Object -First 30 Status,Class,FriendlyName | ConvertTo-Json -Depth 3`,
   "battery":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Battery|Select-Object Name,EstimatedChargeRemaining,BatteryStatus|ConvertTo-Json`,
   "network":`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-NetAdapter|Select-Object -First 20 Name,Status,LinkSpeed|ConvertTo-Json`,
  }
@@ -148,6 +150,7 @@ func launchTool(kind string)error{
  // Absolute fixed commands only. No user-supplied command, arguments or paths.
  switch kind{
  case "storage":return exec.Command("explorer.exe","ms-settings:storagesense").Start()
+ case "optionaldrivers":return exec.Command("explorer.exe","ms-settings:windowsupdate-optionalupdates").Start()
  case "update":return exec.Command("explorer.exe","ms-settings:windowsupdate").Start()
  case "network":return exec.Command("explorer.exe","ms-settings:network-status").Start()
  case "apps":return exec.Command("explorer.exe","ms-settings:appsfeatures").Start()
@@ -160,10 +163,11 @@ func launchTool(kind string)error{
 }
 func ultimateAdmin(w http.ResponseWriter,r *http.Request)bool{
  if !strings.HasPrefix(r.URL.Path,"/ultimate/"){return false}
+ if aiAdmin(w,r)||staffAdmin(w,r){return true}
  if r.URL.Path=="/ultimate/releases"&&r.Method=="GET"{
   client:=&http.Client{Timeout:8*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
   req,e:=http.NewRequest("GET","https://api.github.com/repos/aa73826635-boop/MobileCarePro/releases?per_page=10",nil)
-  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.11");req.Header.Set("Accept","application/vnd.github+json")
+  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.12");req.Header.Set("Accept","application/vnd.github+json")
   res,e:=client.Do(req);if e!=nil{problem(w,502,"release check unavailable");return true};defer res.Body.Close()
   if res.StatusCode!=200{problem(w,502,"release check unavailable");return true}
   var releases []struct{Tag string `json:"tag_name"`;Published string `json:"published_at"`;Draft bool `json:"draft"`;Pre bool `json:"prerelease"`}
@@ -185,9 +189,13 @@ func ultimateAdmin(w http.ResponseWriter,r *http.Request)bool{
   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();b,e:=exec.CommandContext(ctx,p,"devices").CombinedOutput();if len(b)>32*1024{b=b[:32*1024]};if e!=nil{problem(w,502,"Fastboot scan failed");return true};sendJSON(w,200,map[string]any{"available":true,"output":string(b)});return true
  }
  s,e:=getShop();if e!=nil{problem(w,500,"local data folder unavailable");return true}
+ a,e:=getAccounts();if e!=nil{problem(w,500,"staff unavailable");return true}
+ _,staff,e:=a.access(r.Header.Get("X-MC-Staff"));if e!=nil{problem(w,500,e.Error());return true}
+ if staff.Role==""{problem(w,401,"سجّل الدخول إلى حساب المحل");return true}
+ if staff.Role!="owner" && !(r.Method=="GET"&&r.URL.Path=="/ultimate/shop"){problem(w,403,"يتطلب حساب المالك");return true}
  switch{
  case r.Method=="GET"&&r.URL.Path=="/ultimate/shop":
-  s.mu.Lock();d,e:=s.load();s.mu.Unlock();if e!=nil{problem(w,500,"cannot read shop data; original preserved");return true};sendJSON(w,200,d)
+  s.mu.Lock();d,e:=s.load();s.mu.Unlock();if e!=nil{problem(w,500,"cannot read shop data; original preserved");return true};if staff.Role=="technician"{d=technicianOrders(d,staff.Name)};sendJSON(w,200,d)
  case r.Method=="POST"&&r.URL.Path=="/ultimate/order":
   var x repairOrder;if !decodeSmall(w,r,&x){return true};v,e:=s.upsertOrder(x);if e!=nil{problem(w,400,e.Error());return true};sendJSON(w,200,v)
  case r.Method=="POST"&&r.URL.Path=="/ultimate/stock":

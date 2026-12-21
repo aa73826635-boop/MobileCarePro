@@ -18,7 +18,7 @@ import java.util.Locale;
 
 /** User-initiated, local diagnostics. No personal identifiers or background collection. */
 public final class DiagnosticsActivity extends Activity implements SensorEventListener {
-    private TextView report,sensors;
+    private TextView report,sensors,connection;
     private SensorManager sm;
     private ToneGenerator tone;
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -41,6 +41,9 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
         d.button(hardware,"اختبار الاهتزاز",false).setOnClickListener(v->{try{Vibrator x=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(x==null||!x.hasVibrator()){Toast.makeText(this,"الاهتزاز غير متاح",Toast.LENGTH_SHORT).show();return;}if(Build.VERSION.SDK_INT>=26)x.vibrate(VibrationEffect.createOneShot(350,VibrationEffect.DEFAULT_AMPLITUDE));else x.vibrate(350);}catch(Exception e){Toast.makeText(this,"تعذر اختبار الاهتزاز",Toast.LENGTH_SHORT).show();}});
         LinearLayout sensor=d.card(root);d.heading(sensor,"الحساسات","تتحرك القيم فقط أثناء عرض هذه الصفحة إذا كان الجهاز يدعم الحساس.");
         sensors=d.label("",14,Design.INK,false);d.add(sensor,sensors,8);sm=(SensorManager)getSystemService(SENSOR_SERVICE);
+        LinearLayout net=d.card(root);d.heading(net,"فحص الاتصال عبر الإنترنت","يتحقق من الوصول إلى خدمة الربط الرسمية عند طلبك. لا يُرسل رمز الدعوة أو ملفاتك.");
+        connection=d.label("لم يبدأ الفحص",14,Design.INK,false);d.add(net,connection,8);
+        Button check=d.button(net,"اختبار خادم رمز الدعوة",true);check.setOnClickListener(v->checkRelay(check));
         LinearLayout sys=d.card(root);d.heading(sys,"إعدادات Android","الأزرار تفتح الإعدادات الرسمية؛ لا تغيّرها تلقائيًا.");
         d.button(sys,"إعدادات البطارية",false).setOnClickListener(v->setting(Settings.ACTION_BATTERY_SAVER_SETTINGS));
         d.button(sys,"إدارة التخزين",false).setOnClickListener(v->setting(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
@@ -48,6 +51,21 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
         d.button(sys,"إدارة التطبيقات",false).setOnClickListener(v->setting(Settings.ACTION_APPLICATION_SETTINGS));
         d.button(root,"العودة",false).setOnClickListener(v->finish());
         refresh();
+    }
+    private void checkRelay(Button button){
+        button.setEnabled(false);connection.setText("جارٍ الاتصال بالخادم؛ قد يتأخر الخادم المجاني عند بدء التشغيل...");
+        new Thread(()->{
+            String result;long start=SystemClock.elapsedRealtime();javax.net.ssl.HttpsURLConnection c=null;
+            try{
+                c=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://mobilecare-pairing-beta.onrender.com/health").openConnection();
+                c.setConnectTimeout(20000);c.setReadTimeout(35000);c.setInstanceFollowRedirects(false);c.setRequestMethod("GET");
+                int code=c.getResponseCode();
+                result=code==200?"الخادم متاح عبر HTTPS ("+(SystemClock.elapsedRealtime()-start)+" ms). أنشئ دعوة جديدة من الكمبيوتر.":"استجابة الخادم HTTP "+code+"؛ حاول لاحقًا.";
+            }catch(Exception e){result="تعذر الوصول للخادم. تحقق من الإنترنت وانتظر قليلًا ثم جرّب مجددًا.";}
+            finally{if(c!=null)c.disconnect();}
+            final String message=result;
+            ui.post(()->{if(!isFinishing()&&!isDestroyed()){connection.setText(message);button.setEnabled(true);}});
+        },"mobilecare-health").start();
     }
     private void setting(String a){try{startActivity(new Intent(a));}catch(Exception e){Toast.makeText(this,"الإعداد غير متاح",Toast.LENGTH_SHORT).show();}}
     private String gib(long n){return String.format(Locale.US,"%.2f GiB",n/1073741824.0);}

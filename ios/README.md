@@ -1,0 +1,3 @@
+# MobileCare Diagnostics for iOS (prototype)
+Native SwiftUI local diagnostic companion: device and OS information, reported battery level, available storage, connection status, color test and explicit sharing. No screen capture, remote input, account login, Apple security bypass, or background data collection. iOS 16 or later (the source uses modern SwiftUI).
+Open Xcode on a Mac, create an iOS App with SwiftUI, replace the generated app source with MobileCareDiagnostics/MobileCareDiagnosticsApp.swift, set your own unique bundle identifier, and configure your Apple developer team. This source does not include a signed IPA. Test on your own device before TestFlight distribution.
