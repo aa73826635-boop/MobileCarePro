@@ -36,6 +36,7 @@ import (
 var page string
 
 const inviteTTL = 3 * time.Minute
+const maxPairAttempts = 5
 const sessionTTL = 30 * time.Minute
 const idleTTL = 20 * time.Second
 const maxFrame = 2000000
@@ -46,6 +47,15 @@ func secret(n int) string {
 		panic("secure random unavailable")
 	}
 	return hex.EncodeToString(b)
+}
+
+// Short, one-use pairing code; it is never used as a session token.
+func inviteCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(10000000))
+	if err != nil {
+		panic("secure random unavailable")
+	}
+	return fmt.Sprintf("%07d", n.Int64())
 }
 func same(a, b string) bool {
 	return a != "" && b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
@@ -110,6 +120,7 @@ type state struct {
 	mu                                               sync.Mutex
 	address, fingerprint, admin, invite, token, note string
 	inviteUntil, started, last                       time.Time
+	pairAttempts                                     int
 	info                                             map[string]any
 	frame                                            []byte
 	revision                                         uint64
@@ -140,7 +151,8 @@ func (s *state) newInvite() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clearLocked("في انتظار موافقة الجوال")
-	s.invite = secret(16)
+	s.invite = inviteCode()
+	s.pairAttempts = 0
 	s.inviteUntil = time.Now().Add(inviteTTL)
 }
 func (s *state) expireLocked() {
@@ -167,13 +179,13 @@ func (s *state) status() map[string]any {
 	pairSeconds := 0
 	sessionSeconds := 0
 	if s.invite != "" {
-		invite = "MC1|" + s.address + "|" + s.fingerprint + "|" + s.invite
+		invite = s.invite
 		pairSeconds = remaining(s.inviteUntil)
 	}
 	if s.token != "" {
 		sessionSeconds = remaining(s.started.Add(sessionTTL))
 	}
-	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "pair": invite, "pair_seconds": pairSeconds, "session_seconds": sessionSeconds}
+	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "pair": invite, "verification": verificationLabel(s.fingerprint), "pair_seconds": pairSeconds, "session_seconds": sessionSeconds}
 }
 func safeInfo(v any) map[string]any {
 	m, _ := v.(map[string]any)
@@ -296,7 +308,16 @@ func phoneHandler(s *state) http.Handler {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.expireLocked()
-			if s.token != "" || !same(code, s.invite) {
+			if s.token != "" || s.invite == "" {
+				problem(w, 403, "invalid or expired invitation")
+				return
+			}
+			if !same(code, s.invite) {
+				s.pairAttempts++
+				if s.pairAttempts >= maxPairAttempts {
+					s.invite = ""
+					s.note = "انتهت الدعوة بسبب محاولات غير صحيحة. أنشئ رمزًا جديدًا."
+				}
 				problem(w, 403, "invalid or expired invitation")
 				return
 			}
@@ -420,6 +441,11 @@ func run(bind string, port int, noBrowser bool) error {
 	}
 	defer admin.Close()
 	s := makeState(phone.Addr().String(), fp)
+	discovery, err := listenDiscovery(s)
+	if err != nil {
+		return fmt.Errorf("LAN discovery port %d unavailable; close other MobileCare instances: %w", discoveryPort, err)
+	}
+	defer discovery.Close()
 	phoneServer := server(phoneHandler(s))
 	phoneServer.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	adminServer := server(adminHandler(s, admin.Addr().String()))
@@ -429,7 +455,7 @@ func run(bind string, port int, noBrowser bool) error {
 	go func() { errs <- phoneServer.ServeTLS(phone, "", "") }()
 	go func() { errs <- adminServer.Serve(admin) }()
 	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro 0.4 | Windows portable")
+	fmt.Println("MobileCare Pro 0.7 | Windows portable")
 	if fallback {
 		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
 	}
