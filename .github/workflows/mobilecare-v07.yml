@@ -95,3 +95,5 @@ jobs:
           retention-days: 7
 
 # Retry evidence after recovering the visible invitation UI.
+
+# Verify Android consent and exact Start button.
