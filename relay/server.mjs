@@ -1,3 +1,4 @@
+import {screenHandler} from './screen.mjs';
 import {createServer} from 'node:http';
 import {randomInt,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 const INVITE_MS=180000, SESSION_MS=1800000, MAX_ROOMS=128, MAX_RATE_KEYS=4096;
@@ -7,6 +8,7 @@ const isHex = (s,n) => typeof s==='string' && s.length===n && /^[0-9a-f]+$/.test
 const validCode=s => typeof s==='string' && /^[0-9]{7}$/.test(s);
 const equals=(a,b)=>typeof a==='string' && isHex(a,64) && b && timingSafeEqual(digest(a),b);
 export function createPairingServer({now=Date.now,trustRender=false}={}){
+  const screen=screenHandler({now,trustRender});
   const rooms=new Map(), codes=new Map(), rates=new Map();
   const cleanup=()=>{
     const t=now();
@@ -32,7 +34,8 @@ export function createPairingServer({now=Date.now,trustRender=false}={}){
   }
   const server=createServer(async(req,res)=>{
     cleanup();
-    if(req.method==='GET'&&req.url==='/health')return send(res,200,{service:'MobileCare Pro pairing',version:1,stage:'pairing-only',dataRelayEnabled:false});
+    if(req.url?.startsWith('/v2/'))return screen(req,res);
+    if(req.method==='GET'&&req.url==='/health')return send(res,200,{service:'MobileCare Pro pairing',version:2,stage:'attended-encrypted-screen',dataRelayEnabled:true});
     if(req.method!=='POST'||!req.url?.startsWith('/v1/'))return fail(res,404);
     const ip=trustRender?String(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
     if(!rate('global',480,60000)||!rate('ip:'+ip,90,60000))return fail(res,429);
