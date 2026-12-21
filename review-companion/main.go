@@ -129,6 +129,7 @@ type state struct {
 	pendingTouch                                     *queuedTouch
 	files                                            fileState
 	keyboardReady                                    bool
+	pc                                               pcState
 }
 
 func makeState(address, fingerprint string) *state {
@@ -145,6 +146,7 @@ func (s *state) clearLocked(note string) {
 	s.revision++
 	s.clearControlLocked()
 	s.clearFilesLocked()
+	s.clearPCLocked()
 	s.note = note
 }
 func (s *state) newInvite() {
@@ -163,6 +165,7 @@ func (s *state) expireLocked() {
 	if !now.Before(s.inviteUntil) {
 		s.invite = ""
 	}
+	s.expirePCLocked()
 }
 func remaining(until time.Time) int {
 	left := int(time.Until(until).Seconds())
@@ -185,7 +188,7 @@ func (s *state) status() map[string]any {
 	if s.token != "" {
 		sessionSeconds = remaining(s.started.Add(sessionTTL))
 	}
-	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "pair": invite, "verification": verificationLabel(s.fingerprint), "pair_seconds": pairSeconds, "session_seconds": sessionSeconds}
+	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "pair": invite, "verification": verificationLabel(s.fingerprint), "pair_seconds": pairSeconds, "session_seconds": sessionSeconds, "pc": s.pcStatusLocked(), "pc_supported": pcSupported()}
 }
 func safeInfo(v any) map[string]any {
 	m, _ := v.(map[string]any)
@@ -261,7 +264,7 @@ func adminHandler(s *state, expectedHost string) http.Handler {
 			problem(w, 403, "forbidden")
 			return
 		}
-		if distribute(w, r) || adminControl(s, w, r) || adminFiles(s, w, r) || adbAdmin(w, r) {
+		if adminPC(s, w, r) || distribute(w, r) || adminControl(s, w, r) || adminFiles(s, w, r) || adbAdmin(w, r) {
 			return
 		}
 		switch {
@@ -299,6 +302,9 @@ func phoneHandler(s *state) http.Handler {
 			problem(w, 404, "not found")
 			return
 		}
+		if phonePC(s, w, r) {
+			return
+		}
 		if r.URL.Path == "/pair" {
 			m, ok := jsonBody(w, r)
 			if !ok {
@@ -308,7 +314,7 @@ func phoneHandler(s *state) http.Handler {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.expireLocked()
-			if s.token != "" || s.invite == "" {
+			if s.pc.enabled || s.token != "" || s.invite == "" {
 				problem(w, 403, "invalid or expired invitation")
 				return
 			}
@@ -455,7 +461,7 @@ func run(bind string, port int, noBrowser bool) error {
 	go func() { errs <- phoneServer.ServeTLS(phone, "", "") }()
 	go func() { errs <- adminServer.Serve(admin) }()
 	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro 0.7 | Windows portable")
+	fmt.Println("MobileCare Pro 0.8 | Windows portable")
 	if fallback {
 		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
 	}
