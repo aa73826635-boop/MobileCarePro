@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createPairingServer} from './server.mjs';
+const pc='a'.repeat(64),phone='b'.repeat(64);
+test('short-lived one-use pairing, mutual consent, no unsupported operations',async t=>{
+ let clock=Date.now(); const s=createPairingServer({now:()=>clock}); await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>s.close());
+ const url='http://127.0.0.1:'+s.address().port;
+ const post=async(path,x,token)=>{let r=await fetch(url+'/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(x)});return {httpStatus:r.status,...await r.json()};};
+ let health=await(await fetch(url+'/health')).json();assert.equal(health.dataRelayEnabled,false);
+ let a=await post('create',{consent:true,fingerprint:pc});assert.equal(a.httpStatus,201);assert.match(a.code,/^[0-9]{7}$/);
+ assert.equal((await post('status',{id:a.id},'0'.repeat(64))).httpStatus,403);
+ let b=await post('join',{code:a.code,consent:true,fingerprint:phone});assert.equal(b.httpStatus,200);assert.equal(b.peerFingerprint,pc);
+ assert.equal((await post('join',{code:a.code,consent:true,fingerprint:phone})).httpStatus,403);
+ assert.equal((await post('approve',{id:a.id,consent:true,peerFingerprint:pc},a.token)).httpStatus,403);
+ let p=await post('approve',{id:a.id,consent:true,peerFingerprint:phone},a.token);assert.equal(p.status,'pending');
+ p=await post('approve',{id:a.id,consent:true,peerFingerprint:pc},b.token);assert.equal(p.status,'paired');
+ assert.equal((await post('command',{id:a.id},a.token)).httpStatus,404);
+ assert.equal((await post('frame',{id:a.id},b.token)).httpStatus,404);
+ await post('close',{id:a.id},b.token);assert.equal((await post('status',{id:a.id},a.token)).httpStatus,403);
+ a=await post('create',{consent:true,fingerprint:pc});clock+=181000;assert.equal((await post('join',{code:a.code,consent:true,fingerprint:phone})).httpStatus,403);
+});
