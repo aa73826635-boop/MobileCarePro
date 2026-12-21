@@ -66,6 +66,8 @@ public final class MainActivity extends Activity {
         ImageView icon=new ImageView(this);icon.setImageResource(com.mobilecare.pro.R.mipmap.ic_launcher);body.addView(icon,new LinearLayout.LayoutParams(dp(76),dp(76)));
         TextView mark=text("MobileCare Pro | الشرماني تك",24,0xff42d7c4); mark.setGravity(Gravity.CENTER);body.addView(mark);
         body.addView(text("دعم فني محلي · مشاركة الشاشة والتحكم",18,Color.WHITE));
+        Button pcButton=new Button(this);pcButton.setText("صيانة الكمبيوتر من الجوال");body.addView(pcButton,new LinearLayout.LayoutParams(-1,-2));
+        pcButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,PcSupportActivity.class));else Toast.makeText(this,"أوقف مشاركة شاشة الهاتف أولاً",Toast.LENGTH_SHORT).show();});
         body.addView(text("أدخل رمز الدعوة المكوّن من 7 أرقام الظاهر في الكمبيوتر الموثوق. اتصل بنفس شبكة Wi-Fi وقارن بصمة التحقق قبل الموافقة. لن يرى الفني شاشتك إلا بعد موافقتك.",16,0xffb4c5d4));
         invitation=new EditText(this);invitation.setHint("0000000");invitation.setTextColor(Color.WHITE);invitation.setHintTextColor(0xff8fa4b9);
         invitation.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -75,6 +77,10 @@ public final class MainActivity extends Activity {
         body.addView(invitation,new LinearLayout.LayoutParams(-1,-2));
         accessStatus=text("صلاحية التحكم: غير مفعّلة",15,0xffb4c5d4);body.addView(accessStatus);
         enableControl=new Button(this);enableControl.setText("فتح إعدادات إمكانية الوصول");body.addView(enableControl,new LinearLayout.LayoutParams(-1,-2));
+        Button restrictedHelp=new Button(this);restrictedHelp.setText("حل مشكلة الإذن المقيّد (Samsung / Android)");body.addView(restrictedHelp,new LinearLayout.LayoutParams(-1,-2));
+        restrictedHelp.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الإعدادات المقيّدة")
+            .setMessage("إذا منع Android تفعيل إمكانية الوصول بعد تثبيت APK، يمكنك فتح معلومات التطبيق. إذا ظهر خيار السماح بالإعدادات المقيّدة ضمن القائمة، اتخذ القرار بنفسك بعد قراءة تحذير النظام. ثم ارجع إلى إمكانية الوصول. يمكنك أيضًا استخدام عرض الشاشة دون هذه الصلاحية أو صيانة Windows. لا يغيّر MobileCare إعدادات الأمان تلقائيًا.")
+            .setNegativeButton("إلغاء",null).setPositiveButton("معلومات التطبيق",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).show());
         disableControl=new Button(this);disableControl.setText("إلغاء صلاحية التحكم");body.addView(disableControl,new LinearLayout.LayoutParams(-1,-2));
         controlConsent=new CheckBox(this);controlConsent.setText("أسمح بالتحكم باللمس لهذا الاتصال فقط");controlConsent.setTextColor(Color.WHITE);controlConsent.setChecked(false);controlConsent.setSaveEnabled(false);body.addView(controlConsent,new LinearLayout.LayoutParams(-1,-2));
         keepAccess=new CheckBox(this);keepAccess.setText("احتفظ بالإذن بعد الجلسة لتجنب تفعيله مجددًا (اختياري)");keepAccess.setTextColor(Color.WHITE);keepAccess.setChecked(false);keepAccess.setSaveEnabled(false);body.addView(keepAccess,new LinearLayout.LayoutParams(-1,-2));
@@ -104,6 +110,12 @@ public final class MainActivity extends Activity {
         privacy.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("سياسة الخصوصية")
             .setMessage("تُرسل الشاشة ومعلومات الجهاز والمجلد المختار (عند السماح) إلى الكمبيوتر الذي تختاره على الشبكة المحلية عبر HTTPS. لا خادم سحابي ولا إعلانات أو تحليلات. التحكم مرتبط بموافقتك على كل جلسة. لا تُقرأ نصوص التطبيقات عبر خدمة إمكانية الوصول. الدعم: aa73826635@gmail.com")
             .setNegativeButton("إغلاق",null).setPositiveButton("قراءة السياسة الكاملة",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PRIVACY_URL)));}catch(Exception e){Toast.makeText(this,PRIVACY_URL,Toast.LENGTH_LONG).show();}}).show());
+        Button developer=new Button(this);developer.setText("المطوّر والتواصل — الشرماني تك");body.addView(developer,new LinearLayout.LayoutParams(-1,-2));
+        developer.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الشرماني تك — MobileCare Pro")
+            .setItems(new String[]{"الهاتف: +966547435058","واتساب: +966547435058","سناب: br_7720","تيك توك: br_7720","البريد: aa73826635@gmail.com"},(d,n)->{
+                String[] links={"tel:+966547435058","https://wa.me/966547435058","https://www.snapchat.com/add/br_7720","https://www.tiktok.com/@br_7720","mailto:aa73826635@gmail.com"};
+                try{startActivity(new Intent(n==0?Intent.ACTION_DIAL:Intent.ACTION_VIEW,Uri.parse(links[n])));}catch(Exception e){Toast.makeText(this,"لا يوجد تطبيق لفتح الرابط",Toast.LENGTH_SHORT).show();}
+            }).setNegativeButton("إغلاق",null).show());
         setContentView(scroll);
         if(Build.VERSION.SDK_INT>=30){scroll.setOnApplyWindowInsetsListener((view,insets)->{android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return insets;});scroll.requestApplyInsets();}
         invitation.setSaveEnabled(false);
@@ -137,7 +149,7 @@ public final class MainActivity extends Activity {
                 if(candidates.isEmpty()){
                     state.setText("لم يتم العثور على الكمبيوتر. تأكد من Wi-Fi والرمز النشط.");
                     new AlertDialog.Builder(this).setTitle("لم يتم العثور على الكمبيوتر")
-                        .setMessage("تأكد من تشغيل MobileCare Pro 0.7 على الكمبيوتر والشبكة المحلية نفسها والسماح له في جدار حماية الشبكة الخاصة. يمكنك إعادة البحث أو إدخال عنوان الكمبيوتر إذا منع الموجّه الاكتشاف التلقائي. رمز الدعوة يبقى 7 أرقام.")
+                        .setMessage("تأكد من تشغيل MobileCare Pro 0.8 على الكمبيوتر والشبكة المحلية نفسها والسماح له في جدار حماية الشبكة الخاصة. يمكنك إعادة البحث أو إدخال عنوان الكمبيوتر إذا منع الموجّه الاكتشاف التلقائي. رمز الدعوة يبقى 7 أرقام.")
                         .setNegativeButton("إلغاء",null).setNeutralButton("إعادة البحث",(a,b)->discover(code,null))
                         .setPositiveButton("بحث بعنوان الكمبيوتر",(a,b)->manualSearch(code)).show();
                 } else if(candidates.size()==1)confirmComputer(candidates.get(0));
