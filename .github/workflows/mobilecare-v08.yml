@@ -1,0 +1,116 @@
+name: Build MobileCare Pro 0.8 and capture real review evidence
+on:
+  push:
+    branches: [mobilecare-v08-pc-support]
+    paths: ['.github/workflows/mobilecare-v08.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Provision Android build SDK and compile exact release sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${RUNNER_TEMP}/mobilecare-android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl --fail --location --retry 3 --output "${RUNNER_TEMP}/android-cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "${RUNNER_TEMP}/android-cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0'
+          export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+          gradle -p android --no-daemon :app:assembleDebug :app:bundleRelease
+          mkdir -p artifact
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifact/MobileCarePro-v0.8-Android-test.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab artifact/MobileCarePro-v0.8-Release-unsigned.aab
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs artifact/MobileCarePro-v0.8-Android-test.apk
+          "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging artifact/MobileCarePro-v0.8-Android-test.apk > artifact/badging.txt
+          grep -F "versionCode='8' versionName='0.8.0'" artifact/badging.txt
+          unzip -tq artifact/MobileCarePro-v0.8-Release-unsigned.aab
+          (cd review-companion; go test ./...; go build -o ../artifact/mobilecare-linux-review .)
+          (cd artifact; sha256sum MobileCarePro-v0.8* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilecare-v08-build
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 7
+  evidence:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobilecare-v08-build
+          path: artifact
+      - name: Stage exact compiled APK and actual compiled companion
+        run: |
+          mkdir -p android/app/build/outputs/apk/debug
+          cp artifact/MobileCarePro-v0.8-Android-test.apk android/app/build/outputs/apk/debug/app-debug.apk
+          cp artifact/mobilecare-linux-review review-companion/mobilecare
+          chmod +x review-companion/mobilecare
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Boot isolated AOSP emulator and verify real opt-in session
+        uses: reactivecircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          force-avd-creation: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          emulator-boot-timeout: 240
+          script: REVIEW_HOST_IP=$(hostname -I | awk '{print $1}') python3 review-evidence/run.py
+      - name: Package only genuine emulator captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilecare-v08-review-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+# Retry evidence after recovering the visible invitation UI.
+
+# Verify Android consent and exact Start button.
+
+  windows-verification:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Run Windows consent tests and verify native diagnostic calls
+        working-directory: review-companion
+        shell: pwsh
+        run: |
+          go test -v ./...
+          go build -buildvcs=false -o mobilecare-windows-check.exe .
