@@ -3,30 +3,31 @@ on:
   push:
     branches: [mobilecare-v010-online]
     paths:
-      - 'desktop/**'
+      - 'review-companion/**'
       - '.github/workflows/windows-online.yml'
 permissions:
   contents: read
 jobs:
   windows:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
           cache: false
-      - working-directory: desktop
+      - working-directory: review-companion
         run: go test ./...
-      - working-directory: desktop
-        if: ${{ hashFiles('desktop/assets/MobileCarePro-Android.apk') != '' }}
+      - working-directory: review-companion
+        if: ${{ hashFiles('review-companion/assets/MobileCarePro-Android.apk') != '' }}
         run: |
           go test -tags embeddedapk ./...
           mkdir -p ../out
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../out/MobileCarePro-v0.10-Windows-x64.exe .
+          python3 -c "from pathlib import Path; assert Path('assets/MobileCarePro-Android.apk').read_bytes() in Path('../out/MobileCarePro-v0.10-Windows-x64.exe').read_bytes()"
           (cd ../out && sha256sum *.exe > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
-        if: ${{ hashFiles('desktop/assets/MobileCarePro-Android.apk') != '' }}
+        if: ${{ hashFiles('review-companion/assets/MobileCarePro-Android.apk') != '' }}
         with:
           name: mobilecare-v010-windows
           path: out

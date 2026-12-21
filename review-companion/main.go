@@ -265,7 +265,7 @@ func adminHandler(s *state, expectedHost string) http.Handler {
 			problem(w, 403, "forbidden")
 			return
 		}
-		if adminPC(s, w, r) || distribute(w, r) || adminControl(s, w, r) || adminFiles(s, w, r) || adbAdmin(w, r) {
+		if onlineAdmin(w, r) || adminPC(s, w, r) || distribute(w, r) || adminControl(s, w, r) || adminFiles(s, w, r) || adbAdmin(w, r) {
 			return
 		}
 		switch {
@@ -515,7 +515,7 @@ func run(bind string, port int, noBrowser bool) error {
 	}
 	go func() { errs <- adminServer.Serve(admin) }()
 	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro 0.9 | Windows portable")
+	fmt.Println("MobileCare Pro 0.10 | Windows portable")
 	if fallback {
 		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
 	}
