@@ -1,0 +1,49 @@
+name: MobileCare 0.9.1 unsigned build for private signing
+on:
+  push:
+    branches: [mobilecare-v091-stable-signing]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build unsigned APK and bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/mobilecare-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/android-cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "$RUNNER_TEMP/android-cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0'
+          export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+          gradle -p android --no-daemon :app:assembleRelease :app:bundleRelease
+          mkdir -p artifact
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifact/MobileCarePro-v0.9.1-unsigned.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab artifact/MobileCarePro-v0.9.1-unsigned.aab
+          "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging artifact/MobileCarePro-v0.9.1-unsigned.apk > artifact/badging.txt
+          grep -F "versionCode='10' versionName='0.9.1'" artifact/badging.txt
+          "$SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 artifact/MobileCarePro-v0.9.1-unsigned.apk
+          cp "$SDK_ROOT/build-tools/35.0.0/lib/apksigner.jar" artifact/apksigner.jar
+          (cd artifact; sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilecare-v091-unsigned-and-signer
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 7
