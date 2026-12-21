@@ -16,6 +16,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.InputFilter;
+import java.util.List;
 import android.view.Gravity;
 import android.widget.*;
 
@@ -34,10 +36,11 @@ public final class MainActivity extends Activity {
     private boolean pendingKeepAccess=false;
     private static final String PRIVACY_URL="https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-apk/PRIVACY.md";
     private boolean pendingControl=false;
+    private boolean discovering=false;
     private String pending;
     private final Runnable update=new Runnable(){public void run(){
         state.setText(ProjectionService.status);
-        start.setEnabled(!ProjectionService.active);
+        start.setEnabled(!ProjectionService.active&&!discovering);
         stop.setEnabled(ProjectionService.active);
         enableControl.setEnabled(!ProjectionService.active);
         boolean enabled=TouchService.available();
@@ -63,10 +66,12 @@ public final class MainActivity extends Activity {
         ImageView icon=new ImageView(this);icon.setImageResource(com.mobilecare.pro.R.mipmap.ic_launcher);body.addView(icon,new LinearLayout.LayoutParams(dp(76),dp(76)));
         TextView mark=text("MobileCare Pro | الشرماني تك",24,0xff42d7c4); mark.setGravity(Gravity.CENTER);body.addView(mark);
         body.addView(text("دعم فني محلي · مشاركة الشاشة والتحكم",18,Color.WHITE));
-        body.addView(text("ضع دعوة الاتصال القادمة من الكمبيوتر الموثوق. لن يرى الفني شاشتك إلا بعد موافقتك على طلب Android. لا يتم إرسال الصوت أو الرسائل تلقائيًا.",16,0xffb4c5d4));
-        invitation=new EditText(this);invitation.setHint("MC1|...");invitation.setTextColor(Color.WHITE);invitation.setHintTextColor(0xff8fa4b9);
-        invitation.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        invitation.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);invitation.setMinLines(3);invitation.setMaxLines(5);
+        body.addView(text("أدخل رمز الدعوة المكوّن من 7 أرقام الظاهر في الكمبيوتر الموثوق. اتصل بنفس شبكة Wi-Fi وقارن بصمة التحقق قبل الموافقة. لن يرى الفني شاشتك إلا بعد موافقتك.",16,0xffb4c5d4));
+        invitation=new EditText(this);invitation.setHint("0000000");invitation.setTextColor(Color.WHITE);invitation.setHintTextColor(0xff8fa4b9);
+        invitation.setInputType(InputType.TYPE_CLASS_NUMBER);
+        invitation.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
+        invitation.setTextSize(30);invitation.setGravity(Gravity.CENTER);
+        invitation.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);invitation.setSingleLine(true);
         body.addView(invitation,new LinearLayout.LayoutParams(-1,-2));
         accessStatus=text("صلاحية التحكم: غير مفعّلة",15,0xffb4c5d4);body.addView(accessStatus);
         enableControl=new Button(this);enableControl.setText("فتح إعدادات إمكانية الوصول");body.addView(enableControl,new LinearLayout.LayoutParams(-1,-2));
@@ -112,19 +117,56 @@ public final class MainActivity extends Activity {
         stop.setOnClickListener(v->{stopService(new Intent(this,ProjectionService.class));state.setText("جارٍ الإيقاف");});
     }
     private void begin(){
+        if(ProjectionService.active||discovering)return;
+        final String code;
+        try{code=Invitation.normalizeCode(invitation.getText().toString());}
+        catch(Exception e){state.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");invitation.setError("7 أرقام فقط");return;}
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(invitation.getWindowToken(),0);
+        discover(code,null);
+    }
+    private void discover(String code,String ip){
+        if(discovering||ProjectionService.active)return;
+        discovering=true;start.setEnabled(false);state.setText("جارٍ البحث عن الكمبيوتر على الشبكة المحلية...");
+        new Thread(()->{
+            List<Invitation> result;
+            try{result=Discovery.find(code,ip);}catch(Exception e){result=java.util.Collections.emptyList();}
+            final List<Invitation> candidates=result;
+            ui.post(()->{
+                discovering=false;if(isFinishing()||isDestroyed()||ProjectionService.active)return;
+                start.setEnabled(true);
+                if(candidates.isEmpty()){
+                    state.setText("لم يتم العثور على الكمبيوتر. تأكد من Wi-Fi والرمز النشط.");
+                    new AlertDialog.Builder(this).setTitle("لم يتم العثور على الكمبيوتر")
+                        .setMessage("تأكد من تشغيل MobileCare Pro 0.7 على الكمبيوتر والشبكة المحلية نفسها والسماح له في جدار حماية الشبكة الخاصة. يمكنك إعادة البحث أو إدخال عنوان الكمبيوتر إذا منع الموجّه الاكتشاف التلقائي. رمز الدعوة يبقى 7 أرقام.")
+                        .setNegativeButton("إلغاء",null).setNeutralButton("إعادة البحث",(a,b)->discover(code,null))
+                        .setPositiveButton("بحث بعنوان الكمبيوتر",(a,b)->manualSearch(code)).show();
+                } else if(candidates.size()==1)confirmComputer(candidates.get(0));
+                else {
+                    String[] labels=new String[candidates.size()];
+                    for(int i=0;i<labels.length;i++){Invitation inv=candidates.get(i);labels[i]=inv.address+" · "+inv.verification();}
+                    new AlertDialog.Builder(this).setTitle("اختر الكمبيوتر الموثوق").setItems(labels,(a,b)->confirmComputer(candidates.get(b))).setNegativeButton("إلغاء",null).show();
+                }
+            });
+        },"mobilecare-discovery").start();
+    }
+    private void manualSearch(String code){
+        EditText ip=new EditText(this);ip.setHint("192.168.1.10");ip.setSingleLine(true);ip.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);ip.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        new AlertDialog.Builder(this).setTitle("عنوان الكمبيوتر المحلي").setMessage("أدخل عنوان IP الظاهر في برنامج الكمبيوتر، بدون رقم المنفذ.").setView(ip).setNegativeButton("إلغاء",null)
+            .setPositiveButton("بحث",(d,w)->{String host=ip.getText().toString().trim();if(!Invitation.localAddress(host)){state.setText("عنوان IP المحلي غير صالح.");return;}discover(code,host);}).show();
+    }
+    private void confirmComputer(Invitation inv){
         if(ProjectionService.active)return;
-        try {
-            pending=invitation.getText().toString().trim();Invitation inv=Invitation.parse(pending);
-            pendingControl=controlConsent.isChecked() && TouchService.available();pendingKeepAccess=pendingControl && keepAccess.isChecked();
-            new AlertDialog.Builder(this).setTitle("هل تثق بهذا الكمبيوتر؟")
-                .setMessage("ستشارك الشاشة ومعلومات التشخيص مع "+inv.address+" فقط. "+(pendingControl?"كما ستسمح له بالنقر والسحب والرجوع والرئيسية حتى تنهي هذه الجلسة. تأكد من مشاركة الشاشة بالكامل. "+(pendingKeepAccess?"سيبقى إذن إمكانية الوصول مفعّلًا، دون جلسة تحكم، حتى تلغيه.":"سيُوقف إذن إمكانية الوصول عند نهاية الجلسة.")+"":"هذه الجلسة للعرض فقط.")+(folderUri!=null?" سيُسمح كذلك بإدارة وحذف ملفات المجلد الذي اخترته حتى إنهاء الجلسة.":"")+" لا تشارك الدعوة مع أشخاص لا تعرفهم.")
-                .setNegativeButton("إلغاء",(a,b)->{pending=null;pendingControl=false;})
-                .setPositiveButton(pendingControl?"السماح بالتحكم والمشاركة":"متابعة",(a,b)->{
-                    if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-                        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
-                    }else askProjection();
-                }).show();
-        } catch(Exception e){state.setText("تحقق من دعوة الاتصال وعنوان الشبكة المحلية.");}
+        pendingControl=controlConsent.isChecked()&&TouchService.available();pendingKeepAccess=pendingControl&&keepAccess.isChecked();
+        // The advertised identity is not trusted until the user compares the
+        // fingerprint from the actual PC. The complete certificate is then pinned.
+        new AlertDialog.Builder(this).setTitle("تحقق من هوية الكمبيوتر")
+            .setMessage("العنوان: "+inv.address+"\nبصمة التحقق: "+inv.verification()+"\nقارن البصمة بالبصمة الظاهرة في برنامج الكمبيوتر. لا توافق إذا اختلفت. لن يُرسل رمز الدعوة إلا عبر الاتصال المشفّر بعد موافقتك.\n\nستشارك الشاشة ومعلومات التشخيص مع هذا الكمبيوتر فقط. "+(pendingControl?"ستسمح له بالنقر والسحب والرجوع والرئيسية حتى تنهي الجلسة. تأكد من مشاركة الشاشة بالكامل. "+(pendingKeepAccess?"سيبقى إذن إمكانية الوصول مفعّلًا، دون جلسة تحكم، حتى تلغيه.":"سيُوقف إذن إمكانية الوصول عند نهاية الجلسة."):"هذه الجلسة للعرض فقط.")+(folderUri!=null?" سيُسمح كذلك بإدارة وحذف ملفات المجلد المختار حتى إنهاء الجلسة.":""))
+            .setNegativeButton("إلغاء",(a,b)->{pending=null;pendingControl=false;})
+            .setPositiveButton("البصمة مطابقة، متابعة",(a,b)->{
+                pending=inv.serialize();
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
+                else askProjection();
+            }).show();
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
         super.onRequestPermissionsResult(r,p,g);
