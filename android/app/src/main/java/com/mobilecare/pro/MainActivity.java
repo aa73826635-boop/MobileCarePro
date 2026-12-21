@@ -31,13 +31,13 @@ public final class MainActivity extends Activity {
     private TextView state;
     private Button start,stop,enableControl;
     private CheckBox controlConsent, keepAccess, keyboardConsent;
-    private Button directButton, pcButton, pickKeyboard, clearFolder;
+    private Button directButton, pcButton, pickKeyboard, clearFolder, onlineButton;
     private TextView keyboardStatus, networkStatus;
     private boolean pendingKeyboard;
     private TextView accessStatus;
     private Button disableControl;
     private boolean pendingKeepAccess=false;
-    private static final String PRIVACY_URL="https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-apk/PRIVACY.md";
+    private static final String PRIVACY_URL="https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-v010-online/PRIVACY.md";
     private boolean pendingControl=false;
     private boolean discovering=false;
     private String pending;
@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
         if(ProjectionService.active || !discovering && !ProjectionService.status.equals(lastServiceStatus)){state.setText(ProjectionService.status);lastServiceStatus=ProjectionService.status;networkStatus.setText(ProjectionService.status);}
         start.setEnabled(!ProjectionService.active&&!discovering);
         directButton.setEnabled(!ProjectionService.active&&!discovering);pcButton.setEnabled(!ProjectionService.active&&!discovering);
+        onlineButton.setEnabled(!ProjectionService.active&&!discovering);
         stop.setEnabled(ProjectionService.active);stop.setVisibility(ProjectionService.active?android.view.View.VISIBLE:android.view.View.GONE);
         enableControl.setEnabled(!ProjectionService.active&&!discovering);
         boolean enabled=TouchService.available();
@@ -76,12 +77,15 @@ public final class MainActivity extends Activity {
         ImageView icon=new ImageView(this);icon.setImageResource(R.mipmap.ic_launcher);icon.setContentDescription("شعار الشرماني تك");brand.addView(icon,new LinearLayout.LayoutParams(d.d(64),d.d(64)));
         LinearLayout labels=d.col();labels.setPadding(d.d(12),0,0,0);brand.addView(labels,new LinearLayout.LayoutParams(0,-2,1));d.add(labels,d.label("الشرماني تك",13,Design.TEAL,true),0);d.add(labels,d.label("MobileCare Pro",24,Design.INK,true),3);d.add(hero,brand,0);
         d.add(hero,d.label("مركز الدعم والصيانة",19,Design.INK,true),15);
-        d.add(hero,d.label("اتصال محلي مشفّر • Android "+Build.VERSION.RELEASE+" • الإصدار 0.9",13,Design.MUTED,false),6);
+        d.add(hero,d.label("اتصال محلي أو عبر الإنترنت • Android "+Build.VERSION.RELEASE+" • الإصدار 0.10",13,Design.MUTED,false),6);
         state=d.label(ProjectionService.status,15,Design.TEAL,true);d.add(hero,state,13);
         d.add(body,d.label("اختر نوع الدعم",20,Design.INK,true),18);
         LinearLayout mode=d.card(body);d.heading(mode,"صيانة الكمبيوتر","عرض مؤشرات Windows وطلب فتح أدوات الصيانة بموافقة صاحب الكمبيوتر. لا تتطلب أذونات الهاتف.");
         pcButton=d.button(mode,"صيانة الكمبيوتر من الجوال",false);
         pcButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,PcSupportActivity.class));else Toast.makeText(this,"أوقف مشاركة شاشة الهاتف أولاً",Toast.LENGTH_SHORT).show();});
+        LinearLayout online=d.card(body);d.heading(online,"اتصال عبر الإنترنت","رمز دعوة من 7 أرقام دون معرفة عنوان IP. نسخة تجريبية لعرض الشاشة المشفّر فقط.");
+        onlineButton=d.button(online,"اتصال عبر الإنترنت",true);
+        onlineButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,OnlineActivity.class));});
         LinearLayout connect=d.card(body);d.heading(connect,"مشاركة شاشة الهاتف","اختر الميزات المطلوبة أدناه، ثم اربط الكمبيوتر باستخدام رمز الدعوة.");
         invitation=d.field("0000000",true);invitation.setInputType(InputType.TYPE_CLASS_NUMBER);invitation.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});d.add(connect,invitation,12);
         TextView explain=d.label("رمز الدعوة 7 أرقام • استخدم رمزاً نشطاً من برنامج الكمبيوتر",13,Design.MUTED,false);d.add(connect,explain,5);
@@ -130,7 +134,7 @@ public final class MainActivity extends Activity {
         LinearLayout about=d.card(body);d.heading(about,"الدعم والتواصل","الشرماني تك • +966547435058 • br_7720");
         Button privacy=d.button(about,"سياسة الخصوصية",false);
         privacy.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("سياسة الخصوصية")
-            .setMessage("تُرسل الشاشة ومعلومات الجهاز والمجلد المختار (عند السماح) إلى الكمبيوتر الذي تختاره على الشبكة المحلية عبر HTTPS. لا خادم سحابي ولا إعلانات أو تحليلات. التحكم مرتبط بموافقتك على كل جلسة. لا تُقرأ نصوص التطبيقات عبر خدمة إمكانية الوصول. الدعم: aa73826635@gmail.com")
+            .setMessage("تُرسل الشاشة ومعلومات الجهاز والمجلد المختار (عند السماح) إلى الكمبيوتر الذي تختاره على الشبكة المحلية عبر HTTPS. في وضع الإنترنت، تُمرر صور الشاشة المشفرة عبر خادم Render دون ملف تعريف أو تخزين دائم. لا إعلانات أو تحليلات. التحكم مرتبط بموافقتك على كل جلسة. لا تُقرأ نصوص التطبيقات عبر خدمة إمكانية الوصول. الدعم: aa73826635@gmail.com")
             .setNegativeButton("إغلاق",null).setPositiveButton("قراءة السياسة الكاملة",(dialog,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PRIVACY_URL)));}catch(Exception e){Toast.makeText(this,PRIVACY_URL,Toast.LENGTH_LONG).show();}}).show());
 
         Button developer=d.button(about,"معلومات المطوّر",false);

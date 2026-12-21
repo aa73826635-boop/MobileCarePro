@@ -27,6 +27,7 @@ public final class ProjectionService extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private volatile PinnedClient client;
+    private OnlineClient online;
     private volatile boolean stopped=true;
     private volatile boolean controlRequested=false, fullDisplayVerified=false, keepAccess=false, keyboardRequested=false;
     private volatile long deadline;
@@ -48,16 +49,18 @@ public final class ProjectionService extends Service {
             if(Build.VERSION.SDK_INT>=33)data=i.getParcelableExtra("data",Intent.class);
             else data=i.getParcelableExtra("data");
             if(result!=Activity.RESULT_OK||data==null)throw new IllegalArgumentException("No consent");
-            Invitation parsed=Invitation.parse(invite);
-            controlRequested=i.getBooleanExtra("control",false)&&TouchService.available();
+            boolean viaInternet=i.getBooleanExtra("online",false);
+            if(viaInternet){online=OnlineClient.take();if(online==null)throw new IllegalStateException("No approved session");}
+            Invitation parsed=viaInternet?null:Invitation.parse(invite);
+            controlRequested=!viaInternet&&i.getBooleanExtra("control",false)&&TouchService.available();
             keepAccess=controlRequested && i.getBooleanExtra("keepAccess",false);
             keyboardRequested=controlRequested && i.getBooleanExtra("keyboard",false);
             android.net.Uri tree=i.getParcelableExtra("folder");
-            if(tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
+            if(!viaInternet && tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
             fullDisplayVerified=Build.VERSION.SDK_INT<34;
             notification();
             stopped=false;active=true;status="جاري الاتصال بالكمبيوتر...";
-            deadline=SystemClock.elapsedRealtime()+30*60*1000L;
+            deadline=SystemClock.elapsedRealtime()+(viaInternet?15:30)*60*1000L;
             worker=new HandlerThread("MobileCare capture");worker.start();handler=new Handler(worker.getLooper());
             MediaProjectionManager m=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
             projection=m.getMediaProjection(result,data);
@@ -72,12 +75,12 @@ public final class ProjectionService extends Service {
             DisplayMetrics metrics=new DisplayMetrics();
             ((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
             screenWidth=metrics.widthPixels;screenHeight=metrics.heightPixels;
-            float scale=Math.min(1f,960f/Math.max(screenWidth,screenHeight));
+            float scale=Math.min(1f,(viaInternet?640f:960f)/Math.max(screenWidth,screenHeight));
             width=Math.max(2,Math.round(screenWidth*scale));height=Math.max(2,Math.round(screenHeight*scale));
             reader=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);
             display=projection.createVirtualDisplay("MobileCare support",width,height,metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,handler);
-            handler.post(()->connect(parsed));
+            handler.post(()->{if(viaInternet)onlineTick();else connect(parsed);});
         } catch(Exception e){end("تعذر بدء المشاركة؛ أعد المحاولة بدعوة جديدة.");}
         return START_NOT_STICKY;
     }
@@ -153,6 +156,18 @@ public final class ProjectionService extends Service {
         catch(Exception e){if(++failures>=2){end("انقطع الاتصال؛ تم إيقاف المشاركة");return;}}
         if(!stopped)handler.postDelayed(this::tick,650);
     }
+    private void onlineTick(){
+        if(stopped)return;
+        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
+        KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        if(SystemClock.elapsedRealtime()>=deadline||power==null||!power.isInteractive()||lock==null||lock.isKeyguardLocked()){end("توقفت جلسة الإنترنت");return;}
+        try{
+            if(online==null||!online.paired()){end("انتهت الموافقة على الجلسة");return;}
+            byte[] frame=capture();if(!stopped&&frame!=null)online.send(frame);
+            status="المشاركة نشطة • عبر الإنترنت • عرض فقط";
+        }catch(Exception e){end("انقطع اتصال الإنترنت؛ توقفت المشاركة");return;}
+        if(!stopped)handler.postDelayed(this::onlineTick,1200);
+    }
     private boolean canManageFiles(){
         if(stopped||files==null||SystemClock.elapsedRealtime()>=deadline)return false;
         PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
@@ -186,8 +201,8 @@ public final class ProjectionService extends Service {
             Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
             try{
                 bitmap.copyPixelsFromBuffer(pixels);
-                ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,65,out);
-                return out.size()<=2_000_000?out.toByteArray():null;
+                ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,online!=null?45:65,out);
+                return out.size()<=(online!=null?200_000:2_000_000)?out.toByteArray():null;
             }finally{bitmap.recycle();}
         }
     }
@@ -200,11 +215,11 @@ public final class ProjectionService extends Service {
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
         if(handler!=null)handler.removeCallbacksAndMessages(null);
         // Release the capture resources on the same worker to avoid racing an acquired Image.
-        MediaProjection mp=projection;VirtualDisplay vd=display;ImageReader ir=reader;PinnedClient c=client;
+        MediaProjection mp=projection;VirtualDisplay vd=display;ImageReader ir=reader;PinnedClient c=client;OnlineClient oc=online;
         projection=null;display=null;reader=null;
         Runnable clean=()->{
             if(vd!=null)vd.release();if(ir!=null)ir.close();if(mp!=null)mp.stop();
-            closeRemote(c);
+            closeRemote(c);if(oc!=null)oc.close();
         };
         if(handler!=null){handler.post(clean);worker.quitSafely();}else clean.run();
         stopForeground(STOP_FOREGROUND_REMOVE);

@@ -1,0 +1,32 @@
+name: MobileCare 0.10 Windows
+on:
+  push:
+    branches: [mobilecare-v010-online]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows-online.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - working-directory: desktop
+        run: go test ./...
+      - working-directory: desktop
+        if: ${{ hashFiles('desktop/assets/MobileCarePro-Android.apk') != '' }}
+        run: |
+          go test -tags embeddedapk ./...
+          mkdir -p ../out
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags embeddedapk -o ../out/MobileCarePro-v0.10-Windows-x64.exe .
+          (cd ../out && sha256sum *.exe > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('desktop/assets/MobileCarePro-Android.apk') != '' }}
+        with:
+          name: mobilecare-v010-windows
+          path: out

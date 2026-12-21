@@ -1,2 +1,10 @@
-# MobileCare Pro 0.9 — الشرماني تك
-Local, consent-based mobile maintenance for owned/authorized devices. Version 0.9 provides Android 7.0 (API 24) and later installation, a redesigned Arabic native UI, opt-in screen/touch/keyboard/folder choices, and automatic discovery plus direct private IPv4:port connection with user-entered certificate verification label. Both modes still require explicit session approval; Android permission prompts remain enforced. Windows companion binds concrete private IPv4 addresses only, with loopback-only admin UI. Windows maintenance remains read-only metrics and locally-approved predefined tools, not remote desktop. No cloud, no unattended access. The test APK is debug signed; Play AAB must be signed with the existing upload key outside GitHub CI. Source code contains no signing credentials.
+# MobileCare Pro 0.10 — attended internet screen-sharing beta
+MobileCare Pro by Sharmani Tech. Existing local network support remains separate.
+The experimental internet screen view uses a seven-digit, one-use invitation,
+explicit independent approval on Windows and Android, an independently compared
+64-bit verification label derived from ephemeral P-256 ECDH and HKDF-SHA256,
+and AES-256-GCM encrypted JPEGs. Android requires screen capture consent and a
+foreground sharing notification. Either party can stop, and the relay expires
+idle sessions. The internet mode is view-only: no keyboard, touch, files,
+USB, shell or remote PC actions are routed through it. Free hosting may sleep
+or throttle. No guarantee of continuous connectivity.
