@@ -105,13 +105,29 @@ try:
         tap(['Use MobileCare Pro - Remote Touch','Use MobileCare Pro','Use service'])
         tap(['Allow','ALLOW'])
         time.sleep(3)
-    shell('am','start','-n',APP); time.sleep(2)
-    shell('input','swipe','540','550','540','1600','300')
+    shell('input','keyevent','KEYCODE_BACK')
+    shell('input','keyevent','KEYCODE_BACK')
+    shell('am','start','-W','-n',APP); time.sleep(2)
+    # Find the real invitation field; avoid an unconditional swipe that may
+    # bring up system UI or scroll a visible input out of view.
+    field=None
+    for i in range(6):
+        root=hierarchy()
+        field=next((n for n in root.iter('node') if n.get('class')=='android.widget.EditText' and n.get('package')=='com.mobilecare.pro'),None)
+        if field is not None: break
+        if not any(n.get('package')=='com.mobilecare.pro' for n in root.iter('node')):
+            shell('input','keyevent','KEYCODE_BACK')
+            shell('am','start','-W','-n',APP)
+        else:
+            shell('input','swipe','540','500','540','1500','300')
+        time.sleep(1)
+    if field is None:
+        shot('diagnostic-before-invitation.png')
+        (OUT/'diagnostic-ui.xml').write_bytes(ET.tostring(root))
+        raise RuntimeError('Invitation input not visible')
     # Update the invitation immediately before a session, since it expires.
     invite=api('/new',{})['pair']
     if not re.fullmatch(r'[0-9]{7}',invite):raise RuntimeError('Not a seven-digit invitation')
-    root=hierarchy(); field=next((n for n in root.iter('node') if n.get('class')=='android.widget.EditText'),None)
-    if field is None: raise RuntimeError('Invitation input not visible')
     b=[int(x) for x in re.findall(r'\d+',field.get('bounds',''))]
     with Recording('session-and-stop.mp4'):
         shell('input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
