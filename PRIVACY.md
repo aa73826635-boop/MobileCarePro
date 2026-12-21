@@ -1,12 +1,12 @@
 # سياسة خصوصية MobileCare Pro | الشرماني تك
 
-**آخر تحديث: 20 ديسمبر 2026**  
+**آخر تحديث: 21 ديسمبر 2026**  
 **التطبيق:** MobileCare Pro (`com.mobilecare.pro`)  
 **الجهة المطوّرة:** الشرماني تك  
 **للتواصل:** [aa73826635@gmail.com](mailto:aa73826635@gmail.com)
 
 ## ما الذي يفعله التطبيق؟
-MobileCare Pro أداة دعم فني للأجهزة التي يملكها المستخدم أو لديه تفويض لصيانتها. ينشئ التطبيق جلسة اتصال محلية مع برنامج Windows الذي يختاره صاحب الجوال عبر دعوة اقتران. لا يتاح عرض الشاشة أو التحكم إلا بعد موافقات المستخدم. لا توجد خدمة سحابية للتطبيق ولا إنشاء حساب أو إعلانات أو مكتبات تتبع وتحليلات في الإصدار الحالي.
+MobileCare Pro أداة دعم فني للأجهزة التي يملكها المستخدم أو لديه تفويض لصيانتها. ينشئ التطبيق جلسة اتصال محلية مع برنامج Windows الذي يختاره صاحب الجوال عبر دعوة اقتران من سبعة أرقام، صالحة لمرة واحدة ولمدة ثلاث دقائق. لا يتاح عرض الشاشة أو التحكم إلا بعد موافقات المستخدم. لا توجد خدمة سحابية للتطبيق ولا إنشاء حساب أو إعلانات أو مكتبات تتبع وتحليلات في الإصدار الحالي.
 
 ## البيانات والأذونات
 - **مشاركة الشاشة:** بعد موافقة Android، يرسل التطبيق صور الشاشة إلى الكمبيوتر المقترن لتقديم الدعم الفني. قد تظهر معلومات شخصية مما يعرضه المستخدم؛ تجنب مشاركة محتوى حساس. لا يلتقط التطبيق الصوت.
@@ -15,7 +15,7 @@ MobileCare Pro أداة دعم فني للأجهزة التي يملكها ال�
 - **الكتابة:** لوحة إدخال اختيارية تستقبل النص الذي يرسله الكمبيوتر في الجلسة، ولا تسترجع النص الموجود في الحقل وتمنع الإدخال إلى حقول كلمات المرور التي يعرّفها النظام كحقول محمية.
 - **الملفات:** عند اختيار مجلد والموافقة، يمكن للكمبيوتر عرض أسماء الملفات المباشرة ونسخها وإضافة الملفات وإعادة تسميتها وحذفها ضمن ذلك المجلد، إلى الحد الذي يسمح به Android، أثناء الجلسة. لا يمنح التطبيق وصولًا عامًا إلى كامل التخزين.
 - **الإشعارات وخدمة مشاركة الشاشة الأمامية:** تعرض إشعارًا مستمرًا أثناء المشاركة وزرًا للإيقاف، ولا تستخدم لعرض الإعلانات.
-- **الشبكة:** عنوان الكمبيوتر ورمز الاقتران وبصمة شهادة الاتصال تُستخدم لربط الجلسة المحلية والتحقق من الطرف المقصود. الاتصال عبر HTTPS مع تحقق من بصمة الشهادة.
+- **الشبكة:** عنوان الكمبيوتر ورمز الاقتران وبصمة شهادة الاتصال تُستخدم لربط الجلسة المحلية والتحقق من الطرف المقصود. يستخدم التطبيق اكتشافًا محليًا للكمبيوتر دون بث رمز الدعوة أو بيانات الشاشة. يقارن المستخدم بصمة التحقق الظاهرة على الكمبيوتر والهاتف، ثم يتم الاتصال عبر HTTPS مع تحقق من بصمة الشهادة.
 
 ## الاستخدام والمشاركة
 تستخدم هذه البيانات لتقديم الدعم الفني الذي يطلبه صاحب الجهاز. يتم إرسال البيانات اللازمة مباشرة إلى برنامج الكمبيوتر الذي يختاره المستخدم، وليس إلى خادم تديره الشرماني تك. لا نبيع البيانات أو نستخدمها للإعلان. يمكن للطرف المتصل مشاهدة الشاشة وتصدير الملفات المسموح بها؛ لذلك اتصل فقط بكمبيوتر وشخص موثوقين.
@@ -33,9 +33,9 @@ MobileCare Pro أداة دعم فني للأجهزة التي يملكها ال�
 
 # Privacy Policy — MobileCare Pro (Sharmani Tech)
 
-**Updated: 20 December 2026.** App ID: `com.mobilecare.pro`. Developer: Sharmani Tech. Contact: [aa73826635@gmail.com](mailto:aa73826635@gmail.com).
+**Updated: 21 December 2026.** App ID: `com.mobilecare.pro`. Developer: Sharmani Tech. Contact: [aa73826635@gmail.com](mailto:aa73826635@gmail.com).
 
-MobileCare Pro provides local, user-authorized device support. A user enters an invitation for a trusted Windows computer and explicitly approves each screen-sharing session. No developer-operated cloud service, accounts, ads, or analytics SDKs are used in this version.
+MobileCare Pro provides local, user-authorized device support. A user enters a single-use, seven-digit invitation (valid for three minutes) for a trusted Windows computer and explicitly approves each screen-sharing session. Local discovery advertises no invitation code or screen data. The user compares the displayed verification fingerprint with the trusted computer before connecting. No developer-operated cloud service, accounts, ads, or analytics SDKs are used in this version.
 
 The app transmits screen images and device diagnostics (manufacturer, model, Android version, battery, charging, storage and screen size) to the chosen computer over certificate-pinned HTTPS. Images may contain personal information visible on the screen. The app does not capture audio. An optional, manually enabled AccessibilityService dispatches operator-requested touch gestures, Back and Home during an approved session. The current window package name is retained locally to restrict control in known security-related interfaces; it is not transmitted. The service cannot retrieve accessibility window content. The user can leave the service enabled by choice, but each remote session still requires approval. Users can disable the service at any time. The optional input method accepts remote text during the session; it does not retrieve existing field text and excludes system-identified password fields. An optional folder selector authorizes direct file listing, transfer, creation, renaming and deletion within the selected folder. Android notifications show when screen sharing is active and provide a stop action.
 
