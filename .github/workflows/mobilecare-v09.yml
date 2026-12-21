@@ -2,7 +2,7 @@ name: Build MobileCare Pro 0.9
 on:
   push:
     branches: [mobilecare-v09-design]
-    paths: ['.github/workflows/mobilecare-v09.yml']
+    paths: ['.github/workflows/mobilecare-v09.yml', 'android/**', 'review-companion/**', 'checks/**']
   workflow_dispatch:
 permissions:
   contents: read

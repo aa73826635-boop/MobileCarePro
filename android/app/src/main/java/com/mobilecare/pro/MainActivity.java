@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
     private String pending;
     private String lastServiceStatus="";
     private final Runnable update=new Runnable(){public void run(){
-        if(ProjectionService.active || !discovering && !ProjectionService.status.equals(lastServiceStatus)){state.setText(ProjectionService.status);lastServiceStatus=ProjectionService.status;if(ProjectionService.active)networkStatus.setText(ProjectionService.status);}
+        if(ProjectionService.active || !discovering && !ProjectionService.status.equals(lastServiceStatus)){state.setText(ProjectionService.status);lastServiceStatus=ProjectionService.status;networkStatus.setText(ProjectionService.status);}
         start.setEnabled(!ProjectionService.active&&!discovering);
         directButton.setEnabled(!ProjectionService.active&&!discovering);pcButton.setEnabled(!ProjectionService.active&&!discovering);
         stop.setEnabled(ProjectionService.active);stop.setVisibility(ProjectionService.active?android.view.View.VISIBLE:android.view.View.GONE);
@@ -155,7 +155,7 @@ public final class MainActivity extends Activity {
         stop.setOnClickListener(v->{stopService(new Intent(this,ProjectionService.class));state.setText("جارٍ الإيقاف");});
     }
     private String readCode(){
-        try{return Invitation.normalizeCode(invitation.getText().toString());}catch(Exception e){state.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");invitation.setError("7 أرقام فقط");invitation.requestFocus();return null;}
+        try{return Invitation.normalizeCode(invitation.getText().toString());}catch(Exception e){state.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");networkStatus.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");invitation.setError("7 أرقام فقط");invitation.requestFocus();return null;}
     }
     private void begin(){
         if(ProjectionService.active||discovering)return;
@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
     }
     private void confirmComputer(Invitation inv){
         if(ProjectionService.active)return;
-        pendingControl=controlConsent.isChecked()&&TouchService.available();pendingKeepAccess=pendingControl&&keepAccess.isChecked();pendingKeyboard=pendingControl&&keyboardConsent.isChecked()&&keyboardConsent.isEnabled();
+        pendingControl=controlConsent.isChecked()&&TouchService.available();pendingKeepAccess=pendingControl&&keepAccess.isChecked();String selected=Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);pendingKeyboard=pendingControl&&keyboardConsent.isChecked()&&selected!=null&&selected.startsWith(getPackageName()+"/");
         // The advertised identity is not trusted until the user compares the
         // fingerprint from the actual PC. The complete certificate is then pinned.
         new AlertDialog.Builder(this).setTitle("تحقق من هوية الكمبيوتر")
