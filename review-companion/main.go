@@ -89,7 +89,7 @@ func detectIP() string {
 	return "127.0.0.1"
 }
 
-func identity(ip net.IP) (tls.Certificate, string, error) {
+func identity(ip net.IP, extra ...net.IP) (tls.Certificate, string, error) {
 	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if e != nil {
 		return tls.Certificate{}, "", e
@@ -106,7 +106,7 @@ func identity(ip net.IP) (tls.Certificate, string, error) {
 		SerialNumber: serial, Subject: pkix.Name{CommonName: "MobileCare Pro LAN"},
 		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true, IPAddresses: []net.IP{ip},
+		BasicConstraintsValid: true, IPAddresses: append([]net.IP{ip}, extra...),
 	}
 	der, e := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if e != nil {
@@ -119,6 +119,7 @@ func identity(ip net.IP) (tls.Certificate, string, error) {
 type state struct {
 	mu                                               sync.Mutex
 	address, fingerprint, admin, invite, token, note string
+	addresses                                        []string
 	inviteUntil, started, last                       time.Time
 	pairAttempts                                     int
 	info                                             map[string]any
@@ -133,7 +134,7 @@ type state struct {
 }
 
 func makeState(address, fingerprint string) *state {
-	s := &state{address: address, fingerprint: fingerprint, admin: secret(32)}
+	s := &state{address: address, addresses: []string{address}, fingerprint: fingerprint, admin: secret(32)}
 	s.newInvite()
 	return s
 }
@@ -188,7 +189,7 @@ func (s *state) status() map[string]any {
 	if s.token != "" {
 		sessionSeconds = remaining(s.started.Add(sessionTTL))
 	}
-	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "pair": invite, "verification": verificationLabel(s.fingerprint), "pair_seconds": pairSeconds, "session_seconds": sessionSeconds, "pc": s.pcStatusLocked(), "pc_supported": pcSupported()}
+	return map[string]any{"connected": s.token != "", "control_ready": s.controlReadyLocked(), "keyboard_ready": s.controlReadyLocked() && s.keyboardReady, "info": s.info, "revision": s.revision, "has_frame": len(s.frame) > 0, "note": s.note, "address": s.address, "addresses": s.addresses, "pair": invite, "verification": verificationLabel(s.fingerprint), "pair_seconds": pairSeconds, "session_seconds": sessionSeconds, "pc": s.pcStatusLocked(), "pc_supported": pcSupported()}
 }
 func safeInfo(v any) map[string]any {
 	m, _ := v.(map[string]any)
@@ -427,45 +428,101 @@ func listenMobile(bind string, preferred int) (net.Listener, bool, error) {
 	}
 	return l, true, nil
 }
+
+// Each listener is bound to a concrete private interface, never to a public
+// or wildcard address. Explicit --bind still restricts the server to one IP.
+func lanIPs() []net.IP {
+	interfaces, _ := net.Interfaces()
+	out := []net.IP{}
+	seen := map[string]bool{}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addresses, _ := iface.Addrs()
+		for _, address := range addresses {
+			ip, _, err := net.ParseCIDR(address.String())
+			if err != nil || !privateIPv4(ip) || ip.IsLoopback() || seen[ip.String()] {
+				continue
+			}
+			out = append(out, ip)
+			seen[ip.String()] = true
+			if len(out) >= 12 {
+				return out
+			}
+		}
+	}
+	return out
+}
 func run(bind string, port int, noBrowser bool) error {
+	automatic := bind == ""
+	if automatic {
+		bind = detectIP()
+	}
 	ip := net.ParseIP(bind)
 	if ip == nil || !privateIPv4(ip) || port < 0 || port > 65535 {
 		return errors.New("choose a valid local IPv4 address and port")
-	}
-	cert, fp, e := identity(ip)
-	if e != nil {
-		return e
 	}
 	phone, fallback, e := listenMobile(bind, port)
 	if e != nil {
 		return e
 	}
 	defer phone.Close()
+	listeners := []net.Listener{phone}
+	endpoints := []string{phone.Addr().String()}
+	extra := []net.IP{}
+	boundPort := phone.Addr().(*net.TCPAddr).Port
+	if automatic {
+		for _, candidate := range lanIPs() {
+			if candidate.Equal(ip) {
+				continue
+			}
+			l, err := net.Listen("tcp4", net.JoinHostPort(candidate.String(), strconv.Itoa(boundPort)))
+			if err != nil {
+				continue
+			}
+			defer l.Close()
+			listeners = append(listeners, l)
+			endpoints = append(endpoints, l.Addr().String())
+			extra = append(extra, candidate)
+		}
+	}
+	cert, fp, e := identity(ip, extra...)
+	if e != nil {
+		return e
+	}
 	admin, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return e
 	}
 	defer admin.Close()
 	s := makeState(phone.Addr().String(), fp)
+	s.addresses = endpoints
 	discovery, err := listenDiscovery(s)
 	if err != nil {
-		return fmt.Errorf("LAN discovery port %d unavailable; close other MobileCare instances: %w", discoveryPort, err)
+		fmt.Printf("Automatic discovery unavailable (UDP %d); use direct address and verification shown in the dashboard.\n", discoveryPort)
+	} else {
+		defer discovery.Close()
 	}
-	defer discovery.Close()
 	phoneServer := server(phoneHandler(s))
 	phoneServer.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	adminServer := server(adminHandler(s, admin.Addr().String()))
 	defer phoneServer.Close()
 	defer adminServer.Close()
-	errs := make(chan error, 2)
-	go func() { errs <- phoneServer.ServeTLS(phone, "", "") }()
+	errs := make(chan error, len(listeners)+1)
+	for _, l := range listeners {
+		go func(l net.Listener) { errs <- phoneServer.ServeTLS(l, "", "") }(l)
+	}
 	go func() { errs <- adminServer.Serve(admin) }()
 	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro 0.8 | Windows portable")
+	fmt.Println("MobileCare Pro 0.9 | Windows portable")
 	if fallback {
 		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
 	}
-	fmt.Println("LAN:", s.address)
+	for _, endpoint := range endpoints {
+		fmt.Println("LAN:", endpoint)
+	}
+	fmt.Println("Verification:", verificationLabel(fp))
 	if ip.IsLoopback() {
 		fmt.Println("No Wi-Fi LAN IP detected. Run with --bind YOUR_LOCAL_IP, or connect to Wi-Fi first.")
 	}
@@ -498,7 +555,7 @@ func run(bind string, port int, noBrowser bool) error {
 	}
 }
 func main() {
-	bind := flag.String("bind", detectIP(), "private LAN IPv4 address")
+	bind := flag.String("bind", "", "private LAN IPv4 address (default: available private interfaces)")
 	port := flag.Int("port", 8765, "preferred mobile HTTPS port (auto fallback if occupied; 0 for automatic)")
 	noBrowser := flag.Bool("no-browser", false, "do not open browser")
 	flag.Parse()

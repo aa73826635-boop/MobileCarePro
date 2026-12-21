@@ -30,7 +30,10 @@ public final class MainActivity extends Activity {
     private EditText invitation;
     private TextView state;
     private Button start,stop,enableControl;
-    private CheckBox controlConsent, keepAccess;
+    private CheckBox controlConsent, keepAccess, keyboardConsent;
+    private Button directButton, pcButton, pickKeyboard, clearFolder;
+    private TextView keyboardStatus, networkStatus;
+    private boolean pendingKeyboard;
     private TextView accessStatus;
     private Button disableControl;
     private boolean pendingKeepAccess=false;
@@ -38,18 +41,24 @@ public final class MainActivity extends Activity {
     private boolean pendingControl=false;
     private boolean discovering=false;
     private String pending;
+    private String lastServiceStatus="";
     private final Runnable update=new Runnable(){public void run(){
-        state.setText(ProjectionService.status);
+        if(ProjectionService.active || !discovering && !ProjectionService.status.equals(lastServiceStatus)){state.setText(ProjectionService.status);lastServiceStatus=ProjectionService.status;if(ProjectionService.active)networkStatus.setText(ProjectionService.status);}
         start.setEnabled(!ProjectionService.active&&!discovering);
-        stop.setEnabled(ProjectionService.active);
-        enableControl.setEnabled(!ProjectionService.active);
+        directButton.setEnabled(!ProjectionService.active&&!discovering);pcButton.setEnabled(!ProjectionService.active&&!discovering);
+        stop.setEnabled(ProjectionService.active);stop.setVisibility(ProjectionService.active?android.view.View.VISIBLE:android.view.View.GONE);
+        enableControl.setEnabled(!ProjectionService.active&&!discovering);
         boolean enabled=TouchService.available();
         accessStatus.setText(enabled?"صلاحية التحكم: مفعّلة — التحكم يبدأ فقط بعد موافقتك على الجلسة":"صلاحية التحكم: غير مفعّلة");
         accessStatus.setTextColor(enabled?0xff42d7c4:0xffb4c5d4);
-        disableControl.setEnabled(!ProjectionService.active && enabled);
-        keepAccess.setEnabled(!ProjectionService.active && enabled && controlConsent.isChecked());
-        folderButton.setEnabled(!ProjectionService.active);keyboardButton.setEnabled(!ProjectionService.active);
-        controlConsent.setEnabled(!ProjectionService.active && TouchService.available());
+        disableControl.setEnabled(!ProjectionService.active && !discovering && enabled);
+        keepAccess.setEnabled(!ProjectionService.active && !discovering && enabled && controlConsent.isChecked());
+        folderButton.setEnabled(!ProjectionService.active&&!discovering);clearFolder.setEnabled(!ProjectionService.active&&!discovering&&folderUri!=null);
+        boolean keyboardSelected=Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD)!=null && Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD).startsWith(getPackageName()+"/");
+        keyboardStatus.setText(keyboardSelected?"لوحة MobileCare مختارة":"لوحة MobileCare غير مختارة");
+        keyboardButton.setEnabled(!ProjectionService.active&&!discovering);pickKeyboard.setEnabled(!ProjectionService.active&&!discovering);
+        keyboardConsent.setEnabled(!ProjectionService.active&&!discovering&&controlConsent.isChecked()&&keyboardSelected);if(!keyboardConsent.isEnabled()&&!ProjectionService.active&&!discovering)keyboardConsent.setChecked(false);
+        controlConsent.setEnabled(!ProjectionService.active && !discovering && TouchService.available());
         if(!TouchService.available())controlConsent.setChecked(false);
         ui.postDelayed(this,500);
     }};
@@ -59,38 +68,46 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
-        if(saved!=null){pending=saved.getString("pending");pendingControl=saved.getBoolean("pendingControl",false);pendingKeepAccess=saved.getBoolean("pendingKeepAccess",false);folderUri=saved.getParcelable("folderUri");}
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.setPadding(dp(22),dp(34),dp(22),dp(18));
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        ImageView icon=new ImageView(this);icon.setImageResource(com.mobilecare.pro.R.mipmap.ic_launcher);body.addView(icon,new LinearLayout.LayoutParams(dp(76),dp(76)));
-        TextView mark=text("MobileCare Pro | الشرماني تك",24,0xff42d7c4); mark.setGravity(Gravity.CENTER);body.addView(mark);
-        body.addView(text("دعم فني محلي · مشاركة الشاشة والتحكم",18,Color.WHITE));
-        Button pcButton=new Button(this);pcButton.setText("صيانة الكمبيوتر من الجوال");body.addView(pcButton,new LinearLayout.LayoutParams(-1,-2));
+        if(saved!=null){pending=saved.getString("pending");pendingControl=saved.getBoolean("pendingControl",false);pendingKeepAccess=saved.getBoolean("pendingKeepAccess",false);pendingKeyboard=saved.getBoolean("pendingKeyboard",false);folderUri=saved.getParcelable("folderUri");}
+        Design d=new Design(this);
+        LinearLayout body=d.col();ScrollView scroll=d.root(body);
+        LinearLayout hero=d.col();hero.setPadding(d.d(18),d.d(18),d.d(18),d.d(20));hero.setBackground(d.hero());d.add(body,hero,0);
+        LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        ImageView icon=new ImageView(this);icon.setImageResource(R.mipmap.ic_launcher);icon.setContentDescription("شعار الشرماني تك");brand.addView(icon,new LinearLayout.LayoutParams(d.d(64),d.d(64)));
+        LinearLayout labels=d.col();labels.setPadding(d.d(12),0,0,0);brand.addView(labels,new LinearLayout.LayoutParams(0,-2,1));d.add(labels,d.label("الشرماني تك",13,Design.TEAL,true),0);d.add(labels,d.label("MobileCare Pro",24,Design.INK,true),3);d.add(hero,brand,0);
+        d.add(hero,d.label("مركز الدعم والصيانة",19,Design.INK,true),15);
+        d.add(hero,d.label("اتصال محلي مشفّر • Android "+Build.VERSION.RELEASE+" • الإصدار 0.9",13,Design.MUTED,false),6);
+        state=d.label(ProjectionService.status,15,Design.TEAL,true);d.add(hero,state,13);
+        d.add(body,d.label("اختر نوع الدعم",20,Design.INK,true),18);
+        LinearLayout mode=d.card(body);d.heading(mode,"صيانة الكمبيوتر","عرض مؤشرات Windows وطلب فتح أدوات الصيانة بموافقة صاحب الكمبيوتر. لا تتطلب أذونات الهاتف.");
+        pcButton=d.button(mode,"صيانة الكمبيوتر من الجوال",false);
         pcButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,PcSupportActivity.class));else Toast.makeText(this,"أوقف مشاركة شاشة الهاتف أولاً",Toast.LENGTH_SHORT).show();});
-        body.addView(text("أدخل رمز الدعوة المكوّن من 7 أرقام الظاهر في الكمبيوتر الموثوق. اتصل بنفس شبكة Wi-Fi وقارن بصمة التحقق قبل الموافقة. لن يرى الفني شاشتك إلا بعد موافقتك.",16,0xffb4c5d4));
-        invitation=new EditText(this);invitation.setHint("0000000");invitation.setTextColor(Color.WHITE);invitation.setHintTextColor(0xff8fa4b9);
-        invitation.setInputType(InputType.TYPE_CLASS_NUMBER);
-        invitation.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
-        invitation.setTextSize(30);invitation.setGravity(Gravity.CENTER);
-        invitation.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);invitation.setSingleLine(true);
-        body.addView(invitation,new LinearLayout.LayoutParams(-1,-2));
-        accessStatus=text("صلاحية التحكم: غير مفعّلة",15,0xffb4c5d4);body.addView(accessStatus);
-        enableControl=new Button(this);enableControl.setText("فتح إعدادات إمكانية الوصول");body.addView(enableControl,new LinearLayout.LayoutParams(-1,-2));
-        Button restrictedHelp=new Button(this);restrictedHelp.setText("حل مشكلة الإذن المقيّد (Samsung / Android)");body.addView(restrictedHelp,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout connect=d.card(body);d.heading(connect,"مشاركة شاشة الهاتف","اختر الميزات المطلوبة أدناه، ثم اربط الكمبيوتر باستخدام رمز الدعوة.");
+        invitation=d.field("0000000",true);invitation.setInputType(InputType.TYPE_CLASS_NUMBER);invitation.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});d.add(connect,invitation,12);
+        TextView explain=d.label("رمز الدعوة 7 أرقام • استخدم رمزاً نشطاً من برنامج الكمبيوتر",13,Design.MUTED,false);d.add(connect,explain,5);
+        d.add(body,d.label("اختر الأذونات والميزات",20,Design.INK,true),18);
+        LinearLayout screen=d.card(body);d.heading(screen,"عرض الشاشة","الوظيفة الأساسية لجلسة الهاتف. يطلب Android موافقتك قبل كل مشاركة. لا تسجيل صوتي.");
+        TextView screenBadge=d.label("مطلوب لجلسة الهاتف",13,Design.TEAL,true);d.add(screen,screenBadge,8);
+        LinearLayout touch=d.card(body);d.heading(touch,"التحكم باللمس","اختياري • نقر وسحب والرجوع والرئيسية أثناء جلسة توافق عليها.");
+        accessStatus=d.label("",13,Design.MUTED,true);d.add(touch,accessStatus,8);
+        enableControl=d.button(touch,"فتح إعدادات إمكانية الوصول",false);
+        Button restrictedHelp=d.button(touch,"مساعدة: الإذن المقيّد",false);
         restrictedHelp.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الإعدادات المقيّدة")
             .setMessage("إذا منع Android تفعيل إمكانية الوصول بعد تثبيت APK، يمكنك فتح معلومات التطبيق. إذا ظهر خيار السماح بالإعدادات المقيّدة ضمن القائمة، اتخذ القرار بنفسك بعد قراءة تحذير النظام. ثم ارجع إلى إمكانية الوصول. يمكنك أيضًا استخدام عرض الشاشة دون هذه الصلاحية أو صيانة Windows. لا يغيّر MobileCare إعدادات الأمان تلقائيًا.")
             .setNegativeButton("إلغاء",null).setPositiveButton("معلومات التطبيق",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).show());
-        disableControl=new Button(this);disableControl.setText("إلغاء صلاحية التحكم");body.addView(disableControl,new LinearLayout.LayoutParams(-1,-2));
-        controlConsent=new CheckBox(this);controlConsent.setText("أسمح بالتحكم باللمس لهذا الاتصال فقط");controlConsent.setTextColor(Color.WHITE);controlConsent.setChecked(false);controlConsent.setSaveEnabled(false);body.addView(controlConsent,new LinearLayout.LayoutParams(-1,-2));
-        keepAccess=new CheckBox(this);keepAccess.setText("احتفظ بالإذن بعد الجلسة لتجنب تفعيله مجددًا (اختياري)");keepAccess.setTextColor(Color.WHITE);keepAccess.setChecked(false);keepAccess.setSaveEnabled(false);body.addView(keepAccess,new LinearLayout.LayoutParams(-1,-2));
-        body.addView(text("Android يعرض تحذير التحكم للمرة الأولى. وافق فقط إذا كنت تثق بالتطبيق. الاحتفاظ بالإذن لا يسمح بالتحكم دون موافقتك على كل جلسة. شاشات الأذونات وإعدادات الأمان يتعامل معها صاحب الجهاز بنفسه.",14,0xffb4c5d4));
-        keyboardButton=new Button(this);keyboardButton.setText("إعداد لوحة كتابة MobileCare الاختيارية");body.addView(keyboardButton,new LinearLayout.LayoutParams(-1,-2));
-        Button pickKeyboard=new Button(this);pickKeyboard.setText("اختيار لوحة المفاتيح");body.addView(pickKeyboard,new LinearLayout.LayoutParams(-1,-2));
-        body.addView(text("الكتابة من الكمبيوتر تحتاج اختيار MobileCare كلوحة مفاتيح. لا تقرأ اللوحة النص الموجود في الحقل، ولا ترسل نصًا إلى حقول كلمات المرور.",14,0xffb4c5d4));
-        folderButton=new Button(this);folderButton.setText("اختيار مجلد لنقل وإدارة الملفات (اختياري)");body.addView(folderButton,new LinearLayout.LayoutParams(-1,-2));
-        folderLabel=text(folderUri!=null?"تم اختيار مجلد لهذه الجلسة":"لم يتم اختيار مجلد",14,0xff92a6bd);body.addView(folderLabel);
-        Button clearFolder=new Button(this);clearFolder.setText("إلغاء اختيار المجلد");body.addView(clearFolder,new LinearLayout.LayoutParams(-1,-2));
+
+        controlConsent=d.check("السماح بالتحكم لهذه الجلسة فقط");d.add(touch,controlConsent,6);
+        keepAccess=d.check("الاحتفاظ بالإذن بعد انتهاء الجلسة (اختياري)");d.add(touch,keepAccess,0);
+        disableControl=d.button(touch,"إلغاء صلاحية التحكم",false);
+        LinearLayout key=d.card(body);d.heading(key,"الكتابة من الكمبيوتر","اختياري • تتطلب إذن التحكم ولوحة MobileCare. لا تقرأ النص الموجود أو كلمات المرور.");
+        keyboardStatus=d.label("لوحة MobileCare غير مختارة",13,Design.MUTED,true);d.add(key,keyboardStatus,8);
+        keyboardButton=d.button(key,"إعداد لوحة الكتابة",false);
+        pickKeyboard=d.button(key,"اختيار لوحة المفاتيح",false);
+        keyboardConsent=d.check("السماح بالكتابة لهذه الجلسة فقط");d.add(key,keyboardConsent,6);
+        LinearLayout files=d.card(body);d.heading(files,"نقل وإدارة الملفات","اختياري • السماح بملفات مجلد تختاره أنت فقط، بما في ذلك الإضافة وإعادة التسمية والحذف.");
+        folderLabel=d.label(folderUri!=null?"تم اختيار مجلد لهذه الجلسة":"لم يتم اختيار مجلد",13,Design.TEAL,true);d.add(files,folderLabel,8);
+        folderButton=d.button(files,"اختيار المجلد",false);
+        clearFolder=d.button(files,"إلغاء اختيار المجلد",false);
         clearFolder.setOnClickListener(v->{if(!ProjectionService.active){folderUri=null;folderLabel.setText("لم يتم اختيار مجلد");}});
         keyboardButton.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         pickKeyboard.setOnClickListener(v->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
@@ -102,22 +119,31 @@ public final class MainActivity extends Activity {
                 in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 startActivityForResult(in,FOLDER);
             }).show());
-        start=new Button(this);start.setText("موافقة وبدء مشاركة الشاشة");body.addView(start,new LinearLayout.LayoutParams(-1,-2));
-        stop=new Button(this);stop.setText("إيقاف المشاركة");body.addView(stop,new LinearLayout.LayoutParams(-1,-2));
-        state=text(ProjectionService.status,16,0xff42d7c4);body.addView(state,new LinearLayout.LayoutParams(-1,-2));
-        body.addView(text("ستظهر معلومات الموديل، إصدار النظام، البطارية، التخزين ودقة الشاشة. يمكنك إنهاء المشاركة من التطبيق أو الإشعار في أي وقت. يمكنك إلغاء التحكم بإنهاء الجلسة.",14,0xff92a6bd));
-        Button privacy=new Button(this);privacy.setText("سياسة الخصوصية");body.addView(privacy,new LinearLayout.LayoutParams(-1,-2));
+
+        LinearLayout actions=d.col();actions.setBackground(d.shape(0xff102539,16,Design.LINE));actions.setPadding(d.d(12),d.d(4),d.d(12),d.d(8));
+        networkStatus=d.label("اتصل بنفس شبكة Wi-Fi أو Ethernet المحلية.",13,Design.MUTED,false);d.add(actions,networkStatus,7);
+        LinearLayout actionRow=new LinearLayout(this);actionRow.setOrientation(LinearLayout.HORIZONTAL);actionRow.setGravity(Gravity.CENTER);actionRow.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);d.add(actions,actionRow,4);
+        start=d.button("بحث تلقائي",true);directButton=d.button("اتصال مباشر",false);
+        LinearLayout.LayoutParams first=new LinearLayout.LayoutParams(0,-2,1);first.setMargins(d.d(4),0,d.d(4),0);actionRow.addView(start,first);LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(0,-2,1);second.setMargins(d.d(4),0,d.d(4),0);actionRow.addView(directButton,second);
+        directButton.setOnClickListener(v->{String c=readCode();if(c!=null)manualSearch(c);});
+        stop=d.button(actions,"إيقاف المشاركة",false);stop.setTextColor(Design.RED);
+        LinearLayout about=d.card(body);d.heading(about,"الدعم والتواصل","الشرماني تك • +966547435058 • br_7720");
+        Button privacy=d.button(about,"سياسة الخصوصية",false);
         privacy.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("سياسة الخصوصية")
             .setMessage("تُرسل الشاشة ومعلومات الجهاز والمجلد المختار (عند السماح) إلى الكمبيوتر الذي تختاره على الشبكة المحلية عبر HTTPS. لا خادم سحابي ولا إعلانات أو تحليلات. التحكم مرتبط بموافقتك على كل جلسة. لا تُقرأ نصوص التطبيقات عبر خدمة إمكانية الوصول. الدعم: aa73826635@gmail.com")
             .setNegativeButton("إغلاق",null).setPositiveButton("قراءة السياسة الكاملة",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PRIVACY_URL)));}catch(Exception e){Toast.makeText(this,PRIVACY_URL,Toast.LENGTH_LONG).show();}}).show());
-        Button developer=new Button(this);developer.setText("المطوّر والتواصل — الشرماني تك");body.addView(developer,new LinearLayout.LayoutParams(-1,-2));
+
+        Button developer=d.button(about,"معلومات المطوّر",false);
         developer.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("الشرماني تك — MobileCare Pro")
             .setItems(new String[]{"الهاتف: +966547435058","واتساب: +966547435058","سناب: br_7720","تيك توك: br_7720","البريد: aa73826635@gmail.com"},(d,n)->{
                 String[] links={"tel:+966547435058","https://wa.me/966547435058","https://www.snapchat.com/add/br_7720","https://www.tiktok.com/@br_7720","mailto:aa73826635@gmail.com"};
                 try{startActivity(new Intent(n==0?Intent.ACTION_DIAL:Intent.ACTION_VIEW,Uri.parse(links[n])));}catch(Exception e){Toast.makeText(this,"لا يوجد تطبيق لفتح الرابط",Toast.LENGTH_SHORT).show();}
             }).setNegativeButton("إغلاق",null).show());
-        setContentView(scroll);
-        if(Build.VERSION.SDK_INT>=30){scroll.setOnApplyWindowInsetsListener((view,insets)->{android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return insets;});scroll.requestApplyInsets();}
+
+        LinearLayout shell=d.col();shell.setBackgroundColor(Design.BG);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));shell.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        if(Build.VERSION.SDK_INT>=30){scroll.setOnApplyWindowInsetsListener(null);shell.setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets safe=in.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(safe.left,safe.top,safe.right,safe.bottom);return in;});shell.requestApplyInsets();}
+        setContentView(shell);
+        body.setFocusableInTouchMode(true);body.requestFocus();
         invitation.setSaveEnabled(false);
         start.setOnClickListener(v->begin());
         enableControl.setOnClickListener(v->new AlertDialog.Builder(this)
@@ -128,17 +154,18 @@ public final class MainActivity extends Activity {
         disableControl.setOnClickListener(v->{TouchService.disableAfterSession();controlConsent.setChecked(false);keepAccess.setChecked(false);});
         stop.setOnClickListener(v->{stopService(new Intent(this,ProjectionService.class));state.setText("جارٍ الإيقاف");});
     }
+    private String readCode(){
+        try{return Invitation.normalizeCode(invitation.getText().toString());}catch(Exception e){state.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");invitation.setError("7 أرقام فقط");invitation.requestFocus();return null;}
+    }
     private void begin(){
         if(ProjectionService.active||discovering)return;
-        final String code;
-        try{code=Invitation.normalizeCode(invitation.getText().toString());}
-        catch(Exception e){state.setText("أدخل رمز الدعوة المكوّن من 7 أرقام.");invitation.setError("7 أرقام فقط");return;}
+        final String code=readCode();if(code==null)return;
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(invitation.getWindowToken(),0);
         discover(code,null);
     }
     private void discover(String code,String ip){
         if(discovering||ProjectionService.active)return;
-        discovering=true;start.setEnabled(false);state.setText("جارٍ البحث عن الكمبيوتر على الشبكة المحلية...");
+        discovering=true;start.setEnabled(false);state.setText("جارٍ البحث عن الكمبيوتر على الشبكة المحلية...");networkStatus.setText("جارٍ اكتشاف أجهزة الشبكة...");
         new Thread(()->{
             List<Invitation> result;
             try{result=Discovery.find(code,ip);}catch(Exception e){result=java.util.Collections.emptyList();}
@@ -147,9 +174,9 @@ public final class MainActivity extends Activity {
                 discovering=false;if(isFinishing()||isDestroyed()||ProjectionService.active)return;
                 start.setEnabled(true);
                 if(candidates.isEmpty()){
-                    state.setText("لم يتم العثور على الكمبيوتر. تأكد من Wi-Fi والرمز النشط.");
+                    state.setText("لم يتم العثور على الكمبيوتر. تأكد من Wi-Fi والرمز النشط.");networkStatus.setText("لم يصل رد الاكتشاف. استخدم الاتصال المباشر بعنوان LAN والبصمة.");
                     new AlertDialog.Builder(this).setTitle("لم يتم العثور على الكمبيوتر")
-                        .setMessage("تأكد من تشغيل MobileCare Pro 0.8 على الكمبيوتر والشبكة المحلية نفسها والسماح له في جدار حماية الشبكة الخاصة. يمكنك إعادة البحث أو إدخال عنوان الكمبيوتر إذا منع الموجّه الاكتشاف التلقائي. رمز الدعوة يبقى 7 أرقام.")
+                        .setMessage("تأكد من تشغيل برنامج MobileCare على الكمبيوتر وإنشاء رمز جديد. يجب أن يكون الجهازان على الشبكة المحلية نفسها. إذا منع الموجّه البحث التلقائي، استخدم الاتصال المباشر بعنوان LAN والمنفذ وبصمة التحقق من الكمبيوتر. لا تُعطّل جدار الحماية.")
                         .setNegativeButton("إلغاء",null).setNeutralButton("إعادة البحث",(a,b)->discover(code,null))
                         .setPositiveButton("بحث بعنوان الكمبيوتر",(a,b)->manualSearch(code)).show();
                 } else if(candidates.size()==1)confirmComputer(candidates.get(0));
@@ -162,17 +189,25 @@ public final class MainActivity extends Activity {
         },"mobilecare-discovery").start();
     }
     private void manualSearch(String code){
-        EditText ip=new EditText(this);ip.setHint("192.168.1.10");ip.setSingleLine(true);ip.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);ip.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
-        new AlertDialog.Builder(this).setTitle("عنوان الكمبيوتر المحلي").setMessage("أدخل عنوان IP الظاهر في برنامج الكمبيوتر، بدون رقم المنفذ.").setView(ip).setNegativeButton("إلغاء",null)
-            .setPositiveButton("بحث",(d,w)->{String host=ip.getText().toString().trim();if(!Invitation.localAddress(host)){state.setText("عنوان IP المحلي غير صالح.");return;}discover(code,host);}).show();
+        DirectDialog.show(this,(host,label)->{
+            if(discovering||ProjectionService.active)return;
+            discovering=true;state.setText("جارٍ فحص الاتصال المباشر...");networkStatus.setText("التحقق من عنوان الكمبيوتر وبصمته...");
+            new Thread(()->{Invitation found=null;String failure="";try{found=DirectConnection.find(code,host,label);}catch(java.security.cert.CertificateException|javax.net.ssl.SSLHandshakeException e){failure="البصمة أو عنوان شهادة الكمبيوتر لا يطابقان. انسخهما مجدداً من الكمبيوتر.";}catch(Exception e){failure="تعذر الاتصال بالعنوان والمنفذ. تحقق من الشبكة المحلية وجدار الحماية والبرنامج."; }
+                final Invitation candidate=found;final String message=failure;
+                ui.post(()->{discovering=false;if(isFinishing()||isDestroyed()||ProjectionService.active)return;
+                    if(candidate!=null){state.setText("تم العثور على الكمبيوتر");networkStatus.setText("تم التحقق من شهادة الاتصال");confirmComputer(candidate);}
+                    else{state.setText(message);networkStatus.setText(message);new AlertDialog.Builder(this).setTitle("تعذر الاتصال المباشر").setMessage(message).setNegativeButton("إغلاق",null).setPositiveButton("تعديل العنوان",(a,b)->manualSearch(code)).show();}
+                });
+            },"mobilecare-direct").start();
+        });
     }
     private void confirmComputer(Invitation inv){
         if(ProjectionService.active)return;
-        pendingControl=controlConsent.isChecked()&&TouchService.available();pendingKeepAccess=pendingControl&&keepAccess.isChecked();
+        pendingControl=controlConsent.isChecked()&&TouchService.available();pendingKeepAccess=pendingControl&&keepAccess.isChecked();pendingKeyboard=pendingControl&&keyboardConsent.isChecked()&&keyboardConsent.isEnabled();
         // The advertised identity is not trusted until the user compares the
         // fingerprint from the actual PC. The complete certificate is then pinned.
         new AlertDialog.Builder(this).setTitle("تحقق من هوية الكمبيوتر")
-            .setMessage("العنوان: "+inv.address+"\nبصمة التحقق: "+inv.verification()+"\nقارن البصمة بالبصمة الظاهرة في برنامج الكمبيوتر. لا توافق إذا اختلفت. لن يُرسل رمز الدعوة إلا عبر الاتصال المشفّر بعد موافقتك.\n\nستشارك الشاشة ومعلومات التشخيص مع هذا الكمبيوتر فقط. "+(pendingControl?"ستسمح له بالنقر والسحب والرجوع والرئيسية حتى تنهي الجلسة. تأكد من مشاركة الشاشة بالكامل. "+(pendingKeepAccess?"سيبقى إذن إمكانية الوصول مفعّلًا، دون جلسة تحكم، حتى تلغيه.":"سيُوقف إذن إمكانية الوصول عند نهاية الجلسة."):"هذه الجلسة للعرض فقط.")+(folderUri!=null?" سيُسمح كذلك بإدارة وحذف ملفات المجلد المختار حتى إنهاء الجلسة.":""))
+            .setMessage("العنوان: "+inv.address+"\nبصمة التحقق: "+inv.verification()+"\nقارن البصمة بالبصمة الظاهرة في برنامج الكمبيوتر. لا توافق إذا اختلفت. لن يُرسل رمز الدعوة إلا عبر الاتصال المشفّر بعد موافقتك.\n\nستشارك الشاشة ومعلومات التشخيص مع هذا الكمبيوتر فقط. "+(pendingControl?"ستسمح له بالنقر والسحب والرجوع والرئيسية حتى تنهي الجلسة. تأكد من مشاركة الشاشة بالكامل. "+(pendingKeepAccess?"سيبقى إذن إمكانية الوصول مفعّلًا، دون جلسة تحكم، حتى تلغيه.":"سيُوقف إذن إمكانية الوصول عند نهاية الجلسة."):"هذه الجلسة للعرض فقط.")+(pendingKeyboard?" ستسمح كذلك بالكتابة بواسطة لوحة MobileCare.":"")+(folderUri!=null?" سيُسمح كذلك بإدارة وحذف ملفات المجلد المختار حتى إنهاء الجلسة.":""))
             .setNegativeButton("إلغاء",(a,b)->{pending=null;pendingControl=false;})
             .setPositiveButton("البصمة مطابقة، متابعة",(a,b)->{
                 pending=inv.serialize();
@@ -203,15 +238,15 @@ public final class MainActivity extends Activity {
         if(r!=CAPTURE)return;
         if(result==RESULT_OK && data!=null && pending!=null){
             Intent i=new Intent(this,ProjectionService.class);
-            i.putExtra("invitation",pending);i.putExtra("result",result);i.putExtra("data",data);i.putExtra("control",pendingControl && TouchService.available());i.putExtra("keepAccess",pendingKeepAccess);
+            i.putExtra("invitation",pending);i.putExtra("result",result);i.putExtra("data",data);i.putExtra("control",pendingControl && TouchService.available());i.putExtra("keepAccess",pendingKeepAccess);i.putExtra("keyboard",pendingKeyboard);
             if(folderUri!=null){i.putExtra("folder",folderUri);i.setData(folderUri);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}
-            startForegroundService(i);
+            if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
             folderUri=null;folderLabel.setText("لم يتم اختيار مجلد");
             invitation.setText("");
         }else state.setText("تم إلغاء المشاركة.");
-        pending=null;pendingControl=false;pendingKeepAccess=false;controlConsent.setChecked(false);keepAccess.setChecked(false);
+        pending=null;pendingControl=false;pendingKeepAccess=false;pendingKeyboard=false;controlConsent.setChecked(false);keepAccess.setChecked(false);keyboardConsent.setChecked(false);
     }
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(folderUri!=null)out.putParcelable("folderUri",folderUri);if(pending!=null){out.putString("pending",pending);out.putBoolean("pendingControl",pendingControl);out.putBoolean("pendingKeepAccess",pendingKeepAccess);}}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(folderUri!=null)out.putParcelable("folderUri",folderUri);if(pending!=null){out.putString("pending",pending);out.putBoolean("pendingControl",pendingControl);out.putBoolean("pendingKeepAccess",pendingKeepAccess);out.putBoolean("pendingKeyboard",pendingKeyboard);}}
     @Override protected void onStart(){super.onStart();ui.post(update);}
     @Override protected void onStop(){ui.removeCallbacks(update);super.onStop();}
 }

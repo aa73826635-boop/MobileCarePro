@@ -41,7 +41,7 @@ final class PinnedClient {
     static final class SessionEnded extends Exception {}
 
     JSONObject post(String path,byte[] bytes,String mime,boolean authorized) throws Exception {
-        HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+invitation.address+path).openConnection();
+        HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+invitation.address+path).openConnection(java.net.Proxy.NO_PROXY);
         c.setSSLSocketFactory(ssl.getSocketFactory()); // Default hostname validation remains enabled.
         c.setInstanceFollowRedirects(false); c.setConnectTimeout(4000); c.setReadTimeout(path.startsWith("/files/")?20000:4000);
         c.setRequestMethod("POST"); c.setDoOutput(true); c.setUseCaches(false);

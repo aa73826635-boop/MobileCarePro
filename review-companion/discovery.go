@@ -38,11 +38,26 @@ func discoveryResponse(s *state, data []byte, peer net.IP) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expireLocked()
-	host, _, err := net.SplitHostPort(s.address)
+	endpoint := s.address
+	// Match the local interface selected by the OS route to this peer.
+	if len(s.addresses) > 1 {
+		if route, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: peer, Port: discoveryPort}); err == nil {
+			local := route.LocalAddr().(*net.UDPAddr).IP
+			route.Close()
+			for _, candidate := range s.addresses {
+				h, _, _ := net.SplitHostPort(candidate)
+				if local.Equal(net.ParseIP(h)) {
+					endpoint = candidate
+					break
+				}
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(endpoint)
 	if err != nil || net.ParseIP(host) == nil || net.ParseIP(host).IsLoopback() || s.invite == "" || s.token != "" {
 		return nil
 	}
-	return []byte("MC2!|" + nonce + "|" + s.address + "|" + s.fingerprint)
+	return []byte("MC2!|" + nonce + "|" + endpoint + "|" + s.fingerprint)
 }
 func listenDiscovery(s *state) (*net.UDPConn, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: discoveryPort})

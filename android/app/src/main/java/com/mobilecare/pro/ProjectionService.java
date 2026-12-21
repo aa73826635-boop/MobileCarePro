@@ -28,7 +28,7 @@ public final class ProjectionService extends Service {
     private ImageReader reader;
     private volatile PinnedClient client;
     private volatile boolean stopped=true;
-    private volatile boolean controlRequested=false, fullDisplayVerified=false, keepAccess=false;
+    private volatile boolean controlRequested=false, fullDisplayVerified=false, keepAccess=false, keyboardRequested=false;
     private volatile long deadline;
     private int width,height,screenWidth,screenHeight;
     private long lastInfo;
@@ -51,6 +51,7 @@ public final class ProjectionService extends Service {
             Invitation parsed=Invitation.parse(invite);
             controlRequested=i.getBooleanExtra("control",false)&&TouchService.available();
             keepAccess=controlRequested && i.getBooleanExtra("keepAccess",false);
+            keyboardRequested=controlRequested && i.getBooleanExtra("keyboard",false);
             android.net.Uri tree=i.getParcelableExtra("folder");
             if(tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
             fullDisplayVerified=Build.VERSION.SDK_INT<34;
@@ -82,11 +83,12 @@ public final class ProjectionService extends Service {
     }
     private void notification(){
         NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW));
+        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW));
         Intent stopIntent=new Intent(this,ProjectionService.class).setAction("STOP");
         PendingIntent stop=PendingIntent.getService(this,1,stopIntent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
+        Notification.Builder builder=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+        Notification n=builder.setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle(controlRequested?"MobileCare: مشاركة وتحكم باللمس":"MobileCare Pro: مشاركة الشاشة").setContentText("جلسة دعم فني مرئية. اضغط إيقاف لإنهائها.")
             .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف",stop).build()).build();
         if(Build.VERSION.SDK_INT>=29)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -128,12 +130,12 @@ public final class ProjectionService extends Service {
             }
             if(controlRequested){
             boolean ready=canControl();
-            JSONObject poll=new JSONObject().put("ready",ready).put("keyboard",ready&&RemoteKeyboard.ready());
+            JSONObject poll=new JSONObject().put("ready",ready).put("keyboard",ready&&keyboardRequested&&RemoteKeyboard.ready());
             JSONObject answer=client.json("/control/poll",poll,true);
             JSONObject command=answer.optJSONObject("command");
             if(command!=null && ready && canControl()){
                 String kind=command.optString("kind");
-                if(kind.equals("type")||kind.equals("erase"))RemoteKeyboard.deliver(command,this::canControl);
+                if(kind.equals("type")||kind.equals("erase")){if(keyboardRequested)RemoteKeyboard.deliver(command,()->keyboardRequested&&canControl());}
                 else TouchService.deliver(command,this::canControl,screenWidth,screenHeight);
             }
             }
@@ -194,7 +196,7 @@ public final class ProjectionService extends Service {
     @Override public void onDestroy(){
         stopped=true;active=false;
         if(controlRequested&&!keepAccess)TouchService.disableAfterSession();
-        controlRequested=false;keepAccess=false;fullDisplayVerified=false;lastFrame=null;files=null;
+        controlRequested=false;keyboardRequested=false;keepAccess=false;fullDisplayVerified=false;lastFrame=null;files=null;
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";
         if(handler!=null)handler.removeCallbacksAndMessages(null);
         // Release the capture resources on the same worker to avoid racing an acquired Image.
