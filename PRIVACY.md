@@ -14,3 +14,15 @@ foreground sharing notification. The session stops on expiry, screen lock,
 loss of connection, or user stop. Internet mode does not provide file access,
 remote commands, keyboard, or touch. There are no advertising or analytics
 SDKs. Do not share sensitive screens. Contact support for privacy questions.
+
+## Ultimate local workshop features
+Repair-order customer names, optional phone numbers, device descriptions,
+warranty dates and financial entries are manually entered and stored in a
+local JSON file under the operator's user configuration directory. Inventory
+and technician labels are also stored there. They are not transmitted through
+the relay. The operator can deliberately export records locally, and must
+protect access to the computer and exported files. The local Android diagnostic
+report reads device model/build, battery/storage/memory/display information,
+network type and available sensor values. It does not collect IMEI, phone
+number, camera photos, or location, and the user explicitly chooses whether
+to share the report. The app opens the system camera only when requested.

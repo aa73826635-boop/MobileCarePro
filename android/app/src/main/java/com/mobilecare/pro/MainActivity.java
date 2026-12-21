@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     private TextView accessStatus;
     private Button disableControl;
     private boolean pendingKeepAccess=false;
-    private static final String PRIVACY_URL="https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-v010-online/PRIVACY.md";
+    private static final String PRIVACY_URL="https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-v011-ultimate/PRIVACY.md";
     private boolean pendingControl=false;
     private boolean discovering=false;
     private String pending;
@@ -77,12 +77,14 @@ public final class MainActivity extends Activity {
         ImageView icon=new ImageView(this);icon.setImageResource(R.mipmap.ic_launcher);icon.setContentDescription("شعار الشرماني تك");brand.addView(icon,new LinearLayout.LayoutParams(d.d(64),d.d(64)));
         LinearLayout labels=d.col();labels.setPadding(d.d(12),0,0,0);brand.addView(labels,new LinearLayout.LayoutParams(0,-2,1));d.add(labels,d.label("الشرماني تك",13,Design.TEAL,true),0);d.add(labels,d.label("MobileCare Pro",24,Design.INK,true),3);d.add(hero,brand,0);
         d.add(hero,d.label("مركز الدعم والصيانة",19,Design.INK,true),15);
-        d.add(hero,d.label("اتصال محلي أو عبر الإنترنت • Android "+Build.VERSION.RELEASE+" • الإصدار 0.10",13,Design.MUTED,false),6);
+        d.add(hero,d.label("اتصال محلي أو عبر الإنترنت • Android "+Build.VERSION.RELEASE+" • الإصدار 0.11 Ultimate",13,Design.MUTED,false),6);
         state=d.label(ProjectionService.status,15,Design.TEAL,true);d.add(hero,state,13);
         d.add(body,d.label("اختر نوع الدعم",20,Design.INK,true),18);
         LinearLayout mode=d.card(body);d.heading(mode,"صيانة الكمبيوتر","عرض مؤشرات Windows وطلب فتح أدوات الصيانة بموافقة صاحب الكمبيوتر. لا تتطلب أذونات الهاتف.");
         pcButton=d.button(mode,"صيانة الكمبيوتر من الجوال",false);
         pcButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,PcSupportActivity.class));else Toast.makeText(this,"أوقف مشاركة شاشة الهاتف أولاً",Toast.LENGTH_SHORT).show();});
+        LinearLayout lab=d.card(body);d.heading(lab,"مختبر الجهاز","فحص البطارية والتخزين والحساسات والشاشة واللمس والصوت والكاميرا، محليًا.");
+        d.button(lab,"تشخيص الجهاز",true).setOnClickListener(v->startActivity(new Intent(this,DiagnosticsActivity.class)));
         LinearLayout online=d.card(body);d.heading(online,"اتصال عبر الإنترنت","رمز دعوة من 7 أرقام دون معرفة عنوان IP. نسخة تجريبية لعرض الشاشة المشفّر فقط.");
         onlineButton=d.button(online,"اتصال عبر الإنترنت",true);
         onlineButton.setOnClickListener(v->{if(!ProjectionService.active&&!discovering)startActivity(new Intent(this,OnlineActivity.class));});

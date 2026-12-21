@@ -172,6 +172,10 @@ func adbAdmin(w http.ResponseWriter, r *http.Request) bool {
 	commands := map[string][]string{
 		"model":    {"shell", "getprop", "ro.product.model"},
 		"android":  {"shell", "getprop", "ro.build.version.release"},
+        "platform": {"shell", "getprop", "ro.board.platform"},
+        "build": {"shell", "getprop", "ro.build.display.id"},
+        "screen": {"shell", "wm", "size"},
+        "cpu": {"shell", "getprop", "ro.product.cpu.abi"},
 		"battery":  {"shell", "dumpsys", "battery"},
 		"storage":  {"shell", "df", "-h", "/data"},
 		"apps":     {"shell", "pm", "list", "packages", "-3"},
