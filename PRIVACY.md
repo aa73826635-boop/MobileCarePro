@@ -26,3 +26,20 @@ report reads device model/build, battery/storage/memory/display information,
 network type and available sensor values. It does not collect IMEI, phone
 number, camera photos, or location, and the user explicitly chooses whether
 to share the report. The app opens the system camera only when requested.
+
+## Version 0.12 additions
+Optional local workshop accounts store usernames, salted password-derived hashes
+and roles in the operator's configuration directory. Passwords are not stored
+in plaintext; local account control does not encrypt records or prevent a
+Windows account with file access from reading them. Session tokens are held in
+memory. The technician view is limited to assigned orders (without phone or
+amounts). Workshop records are not uploaded to Render.
+The optional AI helper sends only the question manually entered by the operator
+and the selected model to an Ollama instance listening on 127.0.0.1. It does not
+automatically send customer records, diagnostic reports, screen content or
+files. Review the local model service configuration; do not enter personal
+information or credentials. Model responses are advisory and never executed.
+The Android connection test performs a user-initiated HTTPS request to the
+existing relay health endpoint, without a pairing code or device report.
+Network metadata may be processed by the host. The iOS source prototype gathers
+only local device and connectivity information and lets its owner share the report.
