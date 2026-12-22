@@ -29,3 +29,9 @@ view-only. No iOS client or unattended access is included.
 - Android internet relay HTTPS health check, initiated by the device owner.
 - Native iOS diagnostic SwiftUI source only; no full-device iOS control, no signed IPA.
 - Existing attended, encrypted internet screen sharing and LAN controls are unchanged.
+
+### 0.13 desktop workshop update (Android APK remains 0.12)
+- Pre-/post-repair checklists, due dates and overdue status/filters, printable results.
+- A stale edit revision prevents overwriting an order changed in another tab.
+- Password-protected local workshop backups: AES-256-GCM and PBKDF2-SHA256, randomized salt and nonce, authenticated versioned format. Preview counts before replacement, and keep a pre-restore encrypted recovery copy. Only the local owner can export or restore. No staff account secrets are included. No automatic cloud upload.
+- A backup is not a substitute for Windows filesystem permissions, and a forgotten backup password cannot be recovered. Back up the previous database before any downgrade: earlier desktop versions do not retain new fields when saving orders.

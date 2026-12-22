@@ -36,6 +36,9 @@ type repairOrder struct{
  Paid int64 `json:"paid"`
  Cost int64 `json:"cost"`
  Warranty string `json:"warranty"`
+ Due string `json:"due,omitempty"`
+ Before map[string]string `json:"before,omitempty"`
+ After map[string]string `json:"after,omitempty"`
  Created string `json:"created"`
  Updated string `json:"updated"`
 }
@@ -83,20 +86,27 @@ func money(x int64)bool{return x>=0&&x<=100000000}
 func validateOrder(x repairOrder)bool{
  if !validText(x.Customer,100,true)||!validText(x.Phone,40,false)||!validText(x.Device,100,true)||!validText(x.Problem,1000,true)||!validText(x.Notes,2000,false)||!validText(x.Tech,100,false)||!money(x.Quote)||!money(x.Paid)||!money(x.Cost)||x.Paid>x.Quote{return false}
  switch x.Status{case "received","diagnosing","waiting","repairing","ready","delivered","cancelled":default:return false}
- if x.Warranty!=""{if _,e:=time.Parse("2006-01-02",x.Warranty);e!=nil{return false}}
+ for _,d:=range []string{x.Warranty,x.Due}{if d!=""{if _,e:=time.Parse("2006-01-02",d);e!=nil{return false}}}
+ if !validChecklist(x.Before)||!validChecklist(x.After){return false}
+ return true
+}
+var checkKeys=map[string]bool{"display":true,"touch":true,"charging":true,"audio":true,"camera":true,"network":true,"buttons":true}
+func validChecklist(m map[string]string)bool{
+ if len(m)>len(checkKeys){return false}
+ for k,v:=range m{if !checkKeys[k]{return false};switch v{case "ok","fault","na","pending":default:return false}}
  return true
 }
 func validateStock(x stockItem)bool{return validText(x.SKU,50,true)&&validText(x.Name,100,true)&&x.Qty>=0&&x.Qty<=100000&&money(x.Cost)&&money(x.Price)}
 func (s *shopStore) upsertOrder(x repairOrder)(repairOrder,error){
  if !validateOrder(x){return x,errors.New("invalid order")}
  s.mu.Lock();defer s.mu.Unlock()
- d,e:=s.load();if e!=nil{return x,e};now:=time.Now().Format(time.RFC3339)
- x.Updated=now
+ d,e:=s.load();if e!=nil{return x,e};now:=time.Now().Format(time.RFC3339Nano)
+ requestedRevision:=x.Updated; x.Updated=now
  if x.ID==""{
   if len(d.Orders)>=maxShopRecords{return x,errors.New("record limit")}
   x.ID="MC-"+strings.ToUpper(secret(6));x.Created=now;d.Orders=append(d.Orders,x)
  }else{
-  found:=false;for i,v:=range d.Orders{if v.ID==x.ID{x.Created=v.Created;d.Orders[i]=x;found=true;break}}
+  found:=false;for i,v:=range d.Orders{if v.ID==x.ID{if requestedRevision!=""&&requestedRevision!=v.Updated{return x,errors.New("تغيّر الطلب منذ فتحه؛ أعد تحميله قبل الحفظ")};x.Created=v.Created;d.Orders[i]=x;found=true;break}}
   if !found{return x,errors.New("order not found")}
  }
  return x,s.save(d)
@@ -167,7 +177,7 @@ func ultimateAdmin(w http.ResponseWriter,r *http.Request)bool{
  if r.URL.Path=="/ultimate/releases"&&r.Method=="GET"{
   client:=&http.Client{Timeout:8*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
   req,e:=http.NewRequest("GET","https://api.github.com/repos/aa73826635-boop/MobileCarePro/releases?per_page=10",nil)
-  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.12");req.Header.Set("Accept","application/vnd.github+json")
+  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.13");req.Header.Set("Accept","application/vnd.github+json")
   res,e:=client.Do(req);if e!=nil{problem(w,502,"release check unavailable");return true};defer res.Body.Close()
   if res.StatusCode!=200{problem(w,502,"release check unavailable");return true}
   var releases []struct{Tag string `json:"tag_name"`;Published string `json:"published_at"`;Draft bool `json:"draft"`;Pre bool `json:"prerelease"`}
@@ -193,6 +203,7 @@ func ultimateAdmin(w http.ResponseWriter,r *http.Request)bool{
  _,staff,e:=a.access(r.Header.Get("X-MC-Staff"));if e!=nil{problem(w,500,e.Error());return true}
  if staff.Role==""{problem(w,401,"سجّل الدخول إلى حساب المحل");return true}
  if staff.Role!="owner" && !(r.Method=="GET"&&r.URL.Path=="/ultimate/shop"){problem(w,403,"يتطلب حساب المالك");return true}
+ if backupAdmin(s,w,r){return true}
  switch{
  case r.Method=="GET"&&r.URL.Path=="/ultimate/shop":
   s.mu.Lock();d,e:=s.load();s.mu.Unlock();if e!=nil{problem(w,500,"cannot read shop data; original preserved");return true};if staff.Role=="technician"{d=technicianOrders(d,staff.Name)};sendJSON(w,200,d)

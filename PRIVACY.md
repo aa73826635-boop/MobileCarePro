@@ -43,3 +43,12 @@ The Android connection test performs a user-initiated HTTPS request to the
 existing relay health endpoint, without a pairing code or device report.
 Network metadata may be processed by the host. The iOS source prototype gathers
 only local device and connectivity information and lets its owner share the report.
+
+## Desktop 0.13 workshop update
+The owner may record expected delivery dates and manually assessed before/after
+repair-check results. Data remains on the local computer. Password-protected
+workshop backups use authenticated encryption and are created only by explicit
+owner request. They contain customer/workshop records, not staff passwords or
+account files. Restoring requires local preview and confirmation, and preserves
+a new encrypted recovery copy of the prior database locally. This does not
+encrypt the active local workshop database or change Windows account permissions.
