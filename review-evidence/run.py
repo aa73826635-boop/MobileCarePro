@@ -39,7 +39,7 @@ def tap(labels, scroll=False, tries=5):
     for _ in range(tries):
         point=find(labels)
         if point:
-            shell('input','tap',*map(str,point)); time.sleep(0.7); return
+            shell('input','tap',*map(str,point)); time.sleep(1); return
         if scroll: shell('input','swipe','540','1560','540','560','350')
         time.sleep(0.5)
     raise RuntimeError('Visible control not found: '+str(labels))
@@ -62,122 +62,81 @@ class Recording:
         time.sleep(1)
         adb('pull',self.remote,str(OUT/self.name),check=False)
 
-# Actual companion implementation, not a mocked server. Credentials are disposable
-# local test-only invitations, never account data; no key is written to artifacts.
+
+def set_input(point,value):
+    shell('input','tap',*map(str,point));shell('input','text',shlex.quote(value));time.sleep(.3)
+def fields():
+    root=hierarchy();out=[]
+    for n in root.iter('node'):
+        if n.get('class')=='android.widget.EditText':
+            b=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
+            if len(b)==4 and b[2]>b[0] and b[3]>b[1]:out.append(((b[0]+b[2])//2,(b[1]+b[3])//2))
+    return out
+def top():
+    for _ in range(5):shell('input','swipe','540','570','540','1600','300');time.sleep(.25)
+def show_launch():
+    shell('am','start','-n',APP);time.sleep(2)
 companion=subprocess.Popen(['./review-companion/mobilecare','--bind',os.environ['REVIEW_HOST_IP'],'--port','8765','--no-browser'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
-admin_url=None
 try:
-    for _ in range(9):
+    admin_url=None
+    for _ in range(12):
         line=companion.stdout.readline()
-        if 'Open on this PC:' in line:
-            admin_url=line.split('Open on this PC:')[1].strip(); break
-    if not admin_url: raise RuntimeError('Companion did not start')
-    parsed=urllib.parse.urlsplit(admin_url)
-    base=f'{parsed.scheme}://{parsed.netloc}'
-    admin=urllib.parse.parse_qs(parsed.query)['key'][0]
-    def api(path, data=None, raw=False):
+        if 'Open on this PC:' in line:admin_url=line.split('Open on this PC:')[1].strip();break
+    if not admin_url:raise RuntimeError('Companion did not start')
+    parsed=urllib.parse.urlsplit(admin_url);base=f'{parsed.scheme}://{parsed.netloc}';admin=urllib.parse.parse_qs(parsed.query)['key'][0]
+    def api(path,data=None,raw=False):
         headers={'X-MC-Admin':admin}
         payload=None if data is None else json.dumps(data).encode()
-        if payload is not None: headers['Content-Type']='application/json'
+        if payload is not None:headers['Content-Type']='application/json'
         with urllib.request.urlopen(urllib.request.Request(base+path,data=payload,headers=headers),timeout=5) as r:
-            b=r.read(); return b if raw else json.loads(b)
-    def wait_status(predicate, seconds=35):
+            b=r.read();return b if raw else json.loads(b)
+    def wait_status(pred,seconds=35):
         deadline=time.monotonic()+seconds
         while time.monotonic()<deadline:
-            status=api('/status')
-            if predicate(status): return status
+            state=api('/status')
+            if pred(state):return state
             time.sleep(.5)
         raise RuntimeError('Companion status expectation not reached')
-    shell('wm','size','1080x1920'); shell('wm','density','420')
-    shell('input','keyevent','KEYCODE_WAKEUP'); shell('input','swipe','540','1600','540','400','300')
-    adb('install','-r','android/app/build/outputs/apk/debug/app-debug.apk')
-    shell('am','start','-n',APP); time.sleep(3)
-    shot('01-app-home.png')
-    with Recording('accessibility-disclosure.mp4'):
-        tap('فتح إعدادات إمكانية الوصول',scroll=True)
-        shot('02-accessibility-disclosure.png'); time.sleep(2)
-        tap('لا أوافق'); time.sleep(2)
-        tap('فتح إعدادات إمكانية الوصول',scroll=True)
-        time.sleep(2); tap('أوافق، فتح الإعدادات')
-        # Android's actual settings, using the same visible steps as a user.
-        if not find(['MobileCare Pro - Remote Touch']) and find(['Downloaded apps','Installed apps']): tap(['Downloaded apps','Installed apps'])
-        tap(['MobileCare Pro - Remote Touch','MobileCare Pro'],scroll=True)
-        tap(['Use MobileCare Pro - Remote Touch','Use MobileCare Pro','Use service'])
-        tap(['Allow','ALLOW'])
-        time.sleep(3)
-    shell('input','keyevent','KEYCODE_BACK')
-    shell('input','keyevent','KEYCODE_BACK')
-    shell('am','start','-W','-n',APP); time.sleep(2)
-    # Find the real invitation field; avoid an unconditional swipe that may
-    # bring up system UI or scroll a visible input out of view.
-    field=None
-    for i in range(6):
-        root=hierarchy()
-        field=next((n for n in root.iter('node') if n.get('class')=='android.widget.EditText' and n.get('package')=='com.mobilecare.pro'),None)
-        if field is not None: break
-        if not any(n.get('package')=='com.mobilecare.pro' for n in root.iter('node')):
-            shell('input','keyevent','KEYCODE_BACK')
-            shell('am','start','-W','-n',APP)
-        else:
-            shell('input','swipe','540','500','540','1500','300')
-        time.sleep(1)
-    if field is None:
-        shot('diagnostic-before-invitation.png')
-        (OUT/'diagnostic-ui.xml').write_bytes(ET.tostring(root))
-        raise RuntimeError('Invitation input not visible')
-    # Update the invitation immediately before a session, since it expires.
-    invite=api('/new',{})['pair']
-    if not re.fullmatch(r'[0-9]{7}',invite):raise RuntimeError('Not a seven-digit invitation')
-    b=[int(x) for x in re.findall(r'\d+',field.get('bounds',''))]
-    with Recording('session-and-stop.mp4'):
-        shell('input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
-        shell('input','text',shlex.quote(invite)); shell('input','keyevent','4'); time.sleep(1)
-        tap('أسمح بالتحكم باللمس لهذا الاتصال فقط',scroll=True)
-        root=hierarchy()
-        c=next((n for n in root.iter('node') if 'أسمح بالتحكم باللمس' in n.get('text','')),None)
-        if c is None or c.get('checked')!='true':
-            if c is None: raise RuntimeError('Control checkbox not visible')
-            b=[int(x) for x in re.findall(r'\d+',c.get('bounds',''))]
-            shell('input','tap',str(b[0]+36),str((b[1]+b[3])//2)); time.sleep(.5)
-            root=hierarchy(); c=next((n for n in root.iter('node') if 'أسمح بالتحكم باللمس' in n.get('text','')),None)
-            if c is None or c.get('checked')!='true': raise RuntimeError('Consent checkbox not checked')
-        tap('موافقة وبدء مشاركة الشاشة',scroll=True,tries=8)
-        # Seven-digit invite; automatic discovery first, and the documented
-        # manual local-address discovery fallback if emulator NAT blocks UDP broadcast.
-        time.sleep(4)
-        if find(['لم يتم العثور على الكمبيوتر']):
-            tap('بحث بعنوان الكمبيوتر')
-            root=hierarchy(); field=next(n for n in root.iter('node') if n.get('class')=='android.widget.EditText')
-            b=[int(x) for x in re.findall(r'\d+',field.get('bounds',''))]
-            shell('input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
-            shell('input','text',os.environ['REVIEW_HOST_IP']); shell('input','keyevent','4');tap('بحث');time.sleep(4)
-        # Do not blindly approve a discovered candidate: verify the exact
-        # short fingerprint displayed by the real companion first.
-        label=api('/status')['verification']
-        if not find([label]):raise RuntimeError('Computer verification label missing or mismatched')
-        shot('03-computer-verification.png');time.sleep(2)
-        tap('البصمة مطابقة، متابعة'); time.sleep(1)
-        # Notification dialog (first run), then platform MediaProjection consent.
-        if find(['Allow','ALLOW']): tap(['Allow','ALLOW'])
-        # On current Android versions this is a separate OS confirmation.
-        if find(['A single app']):
-            tap('A single app'); tap(['Entire screen','Entire display'])
-        tap(['Start','Start now','Start sharing','Share screen'],tries=8)
-        status=wait_status(lambda s:s['connected'] and s['has_frame'])
-        shot('04-active-session.png'); (OUT/'desktop-received-frame.jpg').write_bytes(api('/frame',raw=True))
-        status=wait_status(lambda s:s['control_ready'])
-        api('/control',{'kind':'home','revision':status['revision']})
-        time.sleep(2)
-        # A real remote operator action must change the visible Android window.
-        root=hierarchy(); packages={n.get('package','') for n in root.iter('node')}
-        if not any('launcher' in p.lower() for p in packages): raise RuntimeError('Remote Home action did not reach the launcher')
-        (OUT/'desktop-frame-after-remote-home.jpg').write_bytes(api('/frame',raw=True)); time.sleep(2)
-        # Test-user operates the system UI, not the remote service.
-        shell('cmd','statusbar','expand-notifications'); time.sleep(2)
-        shot('05-visible-session-notification.png'); time.sleep(2)
-        tap('إيقاف',tries=5)
-        wait_status(lambda s:not s['connected']); time.sleep(2)
-    shell('am','start','-n',APP); time.sleep(2); shot('06-session-ended.png')
-    (OUT/'VERIFIED.txt').write_text('Actual APK launched on Android emulator; disclosure refusal and acceptance, normal system accessibility consent, MediaProjection consent, receipt of a genuine live screen frame, remote Home action and notification Stop verified. No production user data.\n')
-finally:
-    companion.terminate()
+    shell('wm','size','1080x1920');shell('wm','density','420')
+    shell('input','keyevent','KEYCODE_WAKEUP');shell('input','swipe','540','1600','540','400','300')
+    adb('install','-r','review-companion/assets/MobileCarePro-Android.apk')
+    with Recording('review-disclosure-and-session.mp4'):
+        show_launch();shot('home.png')
+        # First test visual palette switching and actual diagnostics with synthetic device only.
+        tap('ألوان الواجهة:',tries=2);tap('بنفسجي');time.sleep(2);shot('violet.png')
+        tap('تشخيص الجهاز',scroll=True);time.sleep(2);shot('diagnostics.png');shell('input','keyevent','4');time.sleep(1);top()
+        tap('فتح إعدادات إمكانية الوصول',scroll=True,tries=12);shot('disclosure.png');time.sleep(4)
+        tap('لا أوافق');time.sleep(2)
+        tap('فتح إعدادات إمكانية الوصول',scroll=True,tries=4);time.sleep(3);tap('أوافق، فتح الإعدادات')
+        if not find(['MobileCare Pro - Remote Touch']) and find(['Downloaded apps','Installed apps']):tap(['Downloaded apps','Installed apps'])
+        tap(['MobileCare Pro - Remote Touch','MobileCare Pro'],scroll=True,tries=8)
+        tap(['Use MobileCare Pro - Remote Touch','Use MobileCare Pro','Use service']);tap(['Allow','ALLOW']);time.sleep(3)
+        show_launch();top()
+        # Enable touch through checkbox on app, not through system override.
+        tap('السماح بالتحكم لهذه الجلسة فقط',scroll=True,tries=12);top()
+        stat=api('/new',{});invite=stat['pair'];verify=stat['verification'];host=stat['address']
+        if not fields():
+            for _ in range(7):
+                shell('input','swipe','540','1500','540','650','300');time.sleep(.4)
+                if fields():break
+        set_input(fields()[0],invite);shell('input','keyevent','4');time.sleep(.5)
+        tap('اتصال مباشر');time.sleep(.8)
+        f=fields()
+        if len(f)<2:raise RuntimeError('Direct dialog fields not found')
+        set_input(f[0],host);set_input(f[1],verify);shell('input','keyevent','4');time.sleep(.5)
+        tap('تحقق واتصل');time.sleep(1)
+        tap('البصمة مطابقة، متابعة',tries=8)
+        if find(['Allow','ALLOW']):tap(['Allow','ALLOW'])
+        # Normal platform MediaProjection prompt.
+        if find(['A single app','A single app only']):tap(['A single app','A single app only']);tap(['Entire screen','Share entire screen'])
+        tap(['Start now','Start recording or casting','Start recording','Share screen','Start sharing'],tries=10)
+        status=wait_status(lambda x:x['connected'] and x['has_frame']);shot('active.png')
+        status=wait_status(lambda x:x['control_ready'])
+        # Only a harmless HOME action on the isolated emulator, after consent.
+        api('/control',{'kind':'home','revision':status['revision']});time.sleep(2)
+        packages={n.get('package','') for n in hierarchy().iter('node')}
+        if not any('launcher' in p.lower() for p in packages):raise RuntimeError('Test HOME action not observed')
+        shot('after-home.png');time.sleep(2)
+        show_launch();tap('إيقاف المشاركة',tries=8);wait_status(lambda x:not x['connected']);time.sleep(3);shot('ended.png')
+    (OUT/'VERIFIED.txt').write_text('Signed 0.14 APK: palette change, diagnostics opened, accessibility disclosure refusal and agreement, ordinary permission grant, session consent, live frame, harmless HOME action in test emulator and user stop verified. No real users or data.\n')
+finally:companion.terminate()

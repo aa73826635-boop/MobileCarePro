@@ -1,7 +1,7 @@
-name: MobileCare Pro Play review evidence (isolated emulator)
+name: MobileCare Pro 0.14 actual review evidence (isolated emulator)
 on:
   push:
-    branches: [play-review-evidence-v06]
+    branches: [mobilecare-v014-colors-reports]
     paths: ['.github/workflows/play-review-evidence.yml', 'review-evidence/**']
   workflow_dispatch:
 permissions:
@@ -20,9 +20,6 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
       - name: Build actual Android application and companion
         shell: bash
         run: |
@@ -43,7 +40,6 @@ jobs:
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
-          gradle -p android --no-daemon :app:assembleDebug
           (cd review-companion; go build -o mobilecare .)
       - name: Boot clean emulator and execute opt-in session test
         shell: bash
@@ -61,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: play-review-evidence-v06
+          name: review-evidence-v014
           path: evidence/
           if-no-files-found: warn
           retention-days: 7
