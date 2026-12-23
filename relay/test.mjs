@@ -55,3 +55,28 @@ test('v2 encrypted view only, explicit two-party consent, role/replay/expiry enf
  for(const p of ['command','files','adb','control'])assert.equal((await post(p,{id:a.id},a.token)).httpStatus,404);
  time+=26000;assert.equal((await post('read',{id:a.id,after:0},a.token)).httpStatus,403);
 });
+
+
+test('manual file offers require both clients, mutual approval, recipient role, bounded ciphertext and expiry',async t=>{
+ let clock=Date.now();const s=createPairingServer({now:()=>clock});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>s.close());
+ const url='http://127.0.0.1:'+s.address().port+'/v2/';
+ const post=async(path,x,token)=>{let r=await fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(x)});return {httpStatus:r.status,...await r.json()}};
+ const p=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),g=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+ const pub=k=>k.publicKey.export({format:'der',type:'spki'}).toString('base64');
+ const a=await post('create',{publicKey:pub(p),consent:true,share:true});const b=await post('join',{publicKey:pub(g),consent:true,share:true,code:a.code});
+ const message={id:a.id,seq:1,data:Buffer.from('opaque encrypted data test').toString('base64')};
+ assert.equal((await post('share-put',message,a.token)).httpStatus,403);
+ await post('approve',{id:a.id,peerKey:pub(g),consent:true},a.token);await post('approve',{id:a.id,peerKey:pub(p),consent:true},b.token);
+ assert.equal((await post('share-put',message,a.token)).httpStatus,200);
+ assert.equal((await post('share-put',{...message,seq:2},a.token)).httpStatus,409);
+ assert.equal((await post('share-peek',{id:a.id},a.token)).data,null);
+ assert.equal((await post('share-peek',{id:a.id},b.token)).data,message.data);
+ assert.equal((await post('share-discard',{id:a.id,seq:1},a.token)).httpStatus,409);
+ assert.equal((await post('share-discard',{id:a.id,seq:1},b.token)).httpStatus,200);
+ assert.equal((await post('share-put',message,a.token)).httpStatus,400);
+ assert.equal((await post('share-put',{...message,seq:1},b.token)).httpStatus,200);
+ assert.equal((await post('share-peek',{id:a.id},a.token)).data,message.data);
+ assert.equal((await post('command',{id:a.id},a.token)).httpStatus,404);
+ assert.equal((await post('share-put',{...message,seq:2,data:'A'.repeat(702000)},a.token)).httpStatus,400);
+ await post('close',{id:a.id},a.token);assert.equal((await post('share-peek',{id:a.id},b.token)).httpStatus,403);
+});
