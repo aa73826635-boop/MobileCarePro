@@ -517,7 +517,7 @@ func run(bind string, port int, noBrowser bool) error {
 	}
 	go func() { errs <- adminServer.Serve(admin) }()
 	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro Ultimate 0.13 | Windows portable")
+	fmt.Println("MobileCare Pro Ultimate 0.14 | Windows portable")
 	if fallback {
 		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
 	}

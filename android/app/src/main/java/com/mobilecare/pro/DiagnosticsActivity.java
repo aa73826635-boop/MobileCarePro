@@ -18,7 +18,11 @@ import java.util.Locale;
 
 /** User-initiated, local diagnostics. No personal identifiers or background collection. */
 public final class DiagnosticsActivity extends Activity implements SensorEventListener {
-    private TextView report,sensors,connection;
+    private TextView report,sensors,connection,batteryMetric,spaceMetric,ramMetric,advice;
+    private ProgressBar batteryBar,spaceBar,ramBar;
+    private static final String[] CHECKS={"الشاشة","اللمس","الصوت","الكاميرا","الاهتزاز","الاتصال"};
+    private static final String[] RESULTS={"لم يُفحص","سليم بحسب الاختبار","توجد مشكلة"};
+    private final int[] results=new int[CHECKS.length];
     private SensorManager sm;
     private ToneGenerator tone;
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -26,11 +30,17 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         Design d=new Design(this);LinearLayout root=d.col();setContentView(d.root(root));
+        if(b!=null){int[] saved=b.getIntArray("checks");if(saved!=null&&saved.length==results.length)System.arraycopy(saved,0,results,0,results.length);}
+        LinearLayout dashboard=d.card(root);dashboard.setBackground(d.hero());d.heading(dashboard,"لوحة صحة الجهاز","قراءات النظام عند الطلب • ليست تقديرًا لعمر البطارية");
+        batteryMetric=d.label("البطارية —",18,Design.INK,true);d.add(dashboard,batteryMetric,14);batteryBar=gauge(d,dashboard);
+        spaceMetric=d.label("التخزين —",18,Design.INK,true);d.add(dashboard,spaceMetric,14);spaceBar=gauge(d,dashboard);
+        ramMetric=d.label("الذاكرة —",18,Design.INK,true);d.add(dashboard,ramMetric,14);ramBar=gauge(d,dashboard);
+        advice=d.label("",14,Design.MUTED,false);d.add(dashboard,advice,14);
         LinearLayout hero=d.card(root);d.heading(hero,"مختبر الجهاز","MobileCare Pro Ultimate • فحوصات محلية دون إرسال معلومات إلى الإنترنت");
         report=d.label("",14,Design.INK,false);d.add(hero,report,12);
         Button refresh=d.button(hero,"تحديث تقرير الجهاز",true);refresh.setOnClickListener(v->refresh());
         Button share=d.button(hero,"مشاركة التقرير",false);share.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("مشاركة تقرير التشخيص").setMessage("ستختار التطبيق الذي يستلم معلومات الجهاز والبطارية والتخزين. لا يحتوي التقرير على IMEI أو رقم هاتف أو بيانات شخصية.").setNegativeButton("إلغاء",null).setPositiveButton("مشاركة",(a,c)->{
-            Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"الشرماني تك — تقرير الجهاز\n"+report.getText());startActivity(Intent.createChooser(i,"مشاركة تقرير الجهاز"));
+            Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"الشرماني تك — تقرير الجهاز\n"+report.getText()+"\n\nنتائج الفحص اليدوي:\n"+checklist());startActivity(Intent.createChooser(i,"مشاركة تقرير الجهاز"));
         }).show());
         LinearLayout screen=d.card(root);d.heading(screen,"اختبارات الشاشة واللمس","اختبارات مرئية يقيّم نتيجتها صاحب الهاتف. لا تعني سلامة كل أجزاء الشاشة.");
         d.button(screen,"فحص ألوان الشاشة",true).setOnClickListener(v->colorTest());
@@ -39,6 +49,11 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
         d.button(hardware,"تشغيل نغمة اختبار قصيرة",false).setOnClickListener(v->playTone());
         d.button(hardware,"فتح الكاميرا للاختبار",false).setOnClickListener(v->{try{startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));}catch(Exception e){Toast.makeText(this,"تطبيق الكاميرا غير متاح",Toast.LENGTH_SHORT).show();}});
         d.button(hardware,"اختبار الاهتزاز",false).setOnClickListener(v->{try{Vibrator x=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(x==null||!x.hasVibrator()){Toast.makeText(this,"الاهتزاز غير متاح",Toast.LENGTH_SHORT).show();return;}if(Build.VERSION.SDK_INT>=26)x.vibrate(VibrationEffect.createOneShot(350,VibrationEffect.DEFAULT_AMPLITUDE));else x.vibrate(350);}catch(Exception e){Toast.makeText(this,"تعذر اختبار الاهتزاز",Toast.LENGTH_SHORT).show();}});
+        LinearLayout checklist=d.card(root);d.heading(checklist,"نتائج الفحص اليدوي","دوّن نتيجة كل اختبار بنفسك. تضاف النتائج للتقرير عند مشاركته.");
+        for(int i=0;i<CHECKS.length;i++){final int index=i;Button item=d.button(checklist,CHECKS[i]+" — "+RESULTS[results[i]],false);
+            item.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(CHECKS[index]).setSingleChoiceItems(RESULTS,results[index],(dialog,n)->{
+                results[index]=n;item.setText(CHECKS[index]+" — "+RESULTS[n]);dialog.dismiss();
+            }).setNegativeButton("إلغاء",null).show());}
         LinearLayout sensor=d.card(root);d.heading(sensor,"الحساسات","تتحرك القيم فقط أثناء عرض هذه الصفحة إذا كان الجهاز يدعم الحساس.");
         sensors=d.label("",14,Design.INK,false);d.add(sensor,sensors,8);sm=(SensorManager)getSystemService(SENSOR_SERVICE);
         LinearLayout net=d.card(root);d.heading(net,"فحص الاتصال عبر الإنترنت","يتحقق من الوصول إلى خدمة الربط الرسمية عند طلبك. لا يُرسل رمز الدعوة أو ملفاتك.");
@@ -52,6 +67,11 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
         d.button(root,"العودة",false).setOnClickListener(v->finish());
         refresh();
     }
+    private ProgressBar gauge(Design d,LinearLayout root){ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(d.color(Design.TEAL)));bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(d.color(Design.LINE)));bar.setMinHeight(d.d(10));d.add(root,bar,4);return bar;}
+    private void metric(TextView t,ProgressBar bar,String title,long value,long total){if(total<=0||value<0){t.setText(title+" — غير متاح");bar.setProgress(0);return;}int percent=(int)Math.max(0,Math.min(100,Math.round(100.0*value/total)));t.setText(title+" — "+percent+"%");bar.setProgress(percent);}
+    private String checklist(){StringBuilder s=new StringBuilder();for(int i=0;i<CHECKS.length;i++)s.append(CHECKS[i]).append(": ").append(RESULTS[results[i]]).append("\n");return s.toString();}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putIntArray("checks",results);}
     private void checkRelay(Button button){
         button.setEnabled(false);connection.setText("جارٍ الاتصال بالخادم؛ قد يتأخر الخادم المجاني عند بدء التشغيل...");
         new Thread(()->{
@@ -76,9 +96,17 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
         s.append("\nبنية المعالج: ").append(android.text.TextUtils.join(", ",Build.SUPPORTED_ABIS)).append("\nعدد الأنوية المتاحة: ").append(Runtime.getRuntime().availableProcessors());
         StatFs fs=new StatFs(Environment.getDataDirectory().getPath());s.append("\nالتخزين الداخلي: ").append(gib(fs.getAvailableBytes())).append(" متاح / ").append(gib(fs.getTotalBytes()));
         android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);s.append("\nالذاكرة RAM: ").append(gib(m.totalMem)).append(" — المتاح ").append(gib(m.availMem));
+        metric(spaceMetric,spaceBar,"التخزين المستخدم",fs.getTotalBytes()-fs.getAvailableBytes(),fs.getTotalBytes());
+        metric(ramMetric,ramBar,"الذاكرة المستخدمة",m.totalMem-m.availMem,m.totalMem);
+        metric(batteryMetric,batteryBar,"شحن البطارية",-1,0);
+        StringBuilder tips=new StringBuilder();
+        if(fs.getTotalBytes()>0&&fs.getAvailableBytes()<fs.getTotalBytes()/10)tips.append("• مساحة التخزين منخفضة؛ راجع الملفات الكبيرة واحفظ المهم قبل الحذف.\n");
+        if(m.lowMemory)tips.append("• Android يبلغ عن ضغط الذاكرة؛ أغلق التطبيقات غير اللازمة ثم أعد الفحص.\n");
         Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if(battery!=null){
             int level=battery.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),scale=battery.getIntExtra(BatteryManager.EXTRA_SCALE,-1);
+            metric(batteryMetric,batteryBar,"شحن البطارية",level,scale);
+            if(scale>0&&level>=0&&100L*level/scale<=15)tips.append("• شحن البطارية منخفض؛ اشحن الجهاز قبل الصيانة.\n");
             if(level>=0&&scale>0)s.append("\nالبطارية: ").append(Math.round(100f*level/scale)).append("%");
             int temp=battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
             if(temp!=Integer.MIN_VALUE)s.append("\nدرجة حرارة البطارية المبلغ عنها: ").append(String.format(Locale.US,"%.1f °C",temp/10f));
@@ -91,6 +119,7 @@ public final class DiagnosticsActivity extends Activity implements SensorEventLi
             if(cap!=null)s.append("\nاتصال الإنترنت بحسب النظام: ").append(cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"متحقق":"غير متحقق");
         }catch(Exception ignored){}
         s.append("\n\nالنتيجة قراءة أولية وليست قياساً لصحة البطارية الفعلية.");
+        advice.setText(tips.length()==0?"لا توجد مؤشرات منخفضة في القراءات الأساسية المتاحة. اختبر بقية الأجزاء يدويًا.":tips.toString().trim());
         report.setText(s.toString());showSensors();
     }
     private void playTone(){

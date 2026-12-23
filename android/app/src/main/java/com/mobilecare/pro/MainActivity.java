@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
     private TextView state;
     private Button start,stop,enableControl;
     private CheckBox controlConsent, keepAccess, keyboardConsent;
-    private Button directButton, pcButton, pickKeyboard, clearFolder, onlineButton;
+    private Button directButton, pcButton, pickKeyboard, clearFolder, onlineButton, paletteButton;
     private TextView keyboardStatus, networkStatus;
     private boolean pendingKeyboard;
     private TextView accessStatus;
@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private final Runnable update=new Runnable(){public void run(){
         if(ProjectionService.active || !discovering && !ProjectionService.status.equals(lastServiceStatus)){state.setText(ProjectionService.status);lastServiceStatus=ProjectionService.status;networkStatus.setText(ProjectionService.status);}
         start.setEnabled(!ProjectionService.active&&!discovering);
+        paletteButton.setEnabled(!ProjectionService.active&&!discovering&&pending==null);
         directButton.setEnabled(!ProjectionService.active&&!discovering);pcButton.setEnabled(!ProjectionService.active&&!discovering);
         onlineButton.setEnabled(!ProjectionService.active&&!discovering);
         stop.setEnabled(ProjectionService.active);stop.setVisibility(ProjectionService.active?android.view.View.VISIBLE:android.view.View.GONE);
@@ -77,8 +78,15 @@ public final class MainActivity extends Activity {
         ImageView icon=new ImageView(this);icon.setImageResource(R.mipmap.ic_launcher);icon.setContentDescription("شعار الشرماني تك");brand.addView(icon,new LinearLayout.LayoutParams(d.d(64),d.d(64)));
         LinearLayout labels=d.col();labels.setPadding(d.d(12),0,0,0);brand.addView(labels,new LinearLayout.LayoutParams(0,-2,1));d.add(labels,d.label("الشرماني تك",13,Design.TEAL,true),0);d.add(labels,d.label("MobileCare Pro",24,Design.INK,true),3);d.add(hero,brand,0);
         d.add(hero,d.label("مركز الدعم والصيانة",19,Design.INK,true),15);
-        d.add(hero,d.label("اتصال محلي أو عبر الإنترنت • Android "+Build.VERSION.RELEASE+" • الإصدار 0.12 Ultimate",13,Design.MUTED,false),6);
+        d.add(hero,d.label("اتصال محلي أو عبر الإنترنت • Android "+Build.VERSION.RELEASE+" • الإصدار 0.14 Ultimate",13,Design.MUTED,false),6);
         state=d.label(ProjectionService.status,15,Design.TEAL,true);d.add(hero,state,13);
+        paletteButton=d.button(hero,"ألوان الواجهة: "+Design.NAMES[d.palette],false);
+        paletteButton.setOnClickListener(v->{
+            if(ProjectionService.active||discovering||pending!=null)return;
+            new AlertDialog.Builder(this).setTitle("اختر ألوان MobileCare").setSingleChoiceItems(Design.NAMES,d.palette,(dialog,n)->{
+                dialog.dismiss();if(n!=d.palette&&!ProjectionService.active&&!discovering&&pending==null){d.savePalette(n);recreate();}
+            }).setNegativeButton("إلغاء",null).show();
+        });
         d.add(body,d.label("اختر نوع الدعم",20,Design.INK,true),18);
         LinearLayout mode=d.card(body);d.heading(mode,"صيانة الكمبيوتر","عرض مؤشرات Windows وطلب فتح أدوات الصيانة بموافقة صاحب الكمبيوتر. لا تتطلب أذونات الهاتف.");
         pcButton=d.button(mode,"صيانة الكمبيوتر من الجوال",false);
@@ -126,7 +134,7 @@ public final class MainActivity extends Activity {
                 startActivityForResult(in,FOLDER);
             }).show());
 
-        LinearLayout actions=d.col();actions.setBackground(d.shape(0xff102539,16,Design.LINE));actions.setPadding(d.d(12),d.d(4),d.d(12),d.d(8));
+        LinearLayout actions=d.col();actions.setBackground(d.shape(Design.CARD,16,Design.LINE));actions.setPadding(d.d(12),d.d(4),d.d(12),d.d(8));
         networkStatus=d.label("اتصل بنفس شبكة Wi-Fi أو Ethernet المحلية.",13,Design.MUTED,false);d.add(actions,networkStatus,7);
         LinearLayout actionRow=new LinearLayout(this);actionRow.setOrientation(LinearLayout.HORIZONTAL);actionRow.setGravity(Gravity.CENTER);actionRow.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);d.add(actions,actionRow,4);
         start=d.button("بحث تلقائي",true);directButton=d.button("اتصال مباشر",false);
@@ -146,7 +154,7 @@ public final class MainActivity extends Activity {
                 try{startActivity(new Intent(n==0?Intent.ACTION_DIAL:Intent.ACTION_VIEW,Uri.parse(links[n])));}catch(Exception e){Toast.makeText(this,"لا يوجد تطبيق لفتح الرابط",Toast.LENGTH_SHORT).show();}
             }).setNegativeButton("إغلاق",null).show());
 
-        LinearLayout shell=d.col();shell.setBackgroundColor(Design.BG);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));shell.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout shell=d.col();shell.setBackgroundColor(d.color(Design.BG));shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));shell.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         if(Build.VERSION.SDK_INT>=30){scroll.setOnApplyWindowInsetsListener(null);shell.setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets safe=in.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(safe.left,safe.top,safe.right,safe.bottom);return in;});shell.requestApplyInsets();}
         setContentView(shell);
         body.setFocusableInTouchMode(true);body.requestFocus();

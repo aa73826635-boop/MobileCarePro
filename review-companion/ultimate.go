@@ -177,7 +177,7 @@ func ultimateAdmin(w http.ResponseWriter,r *http.Request)bool{
  if r.URL.Path=="/ultimate/releases"&&r.Method=="GET"{
   client:=&http.Client{Timeout:8*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
   req,e:=http.NewRequest("GET","https://api.github.com/repos/aa73826635-boop/MobileCarePro/releases?per_page=10",nil)
-  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.13");req.Header.Set("Accept","application/vnd.github+json")
+  if e!=nil{problem(w,500,"request failed");return true};req.Header.Set("User-Agent","MobileCarePro-Ultimate-0.14");req.Header.Set("Accept","application/vnd.github+json")
   res,e:=client.Do(req);if e!=nil{problem(w,502,"release check unavailable");return true};defer res.Body.Close()
   if res.StatusCode!=200{problem(w,502,"release check unavailable");return true}
   var releases []struct{Tag string `json:"tag_name"`;Published string `json:"published_at"`;Draft bool `json:"draft"`;Pre bool `json:"prerelease"`}
