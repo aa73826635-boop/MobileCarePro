@@ -50,8 +50,8 @@ account files. Restoring requires local preview and confirmation, and preserves
 a new encrypted recovery copy of the prior database locally. This does not
 encrypt the active local workshop database or change Windows account permissions.
 
-## Version 0.16 — attended single-file exchange and touch guidance
-When both participants use 0.16 and approve a verified session, either participant
+## Version 0.17 — attended single-file exchange and touch guidance
+When both participants use 0.17 and approve a verified session, either participant
 may explicitly select and offer a single file of at most 512 KiB. File name and
 content are encrypted using direction-specific session keys before transmission.
 The relay holds at most one opaque offer per participant in volatile memory for
@@ -62,3 +62,7 @@ checks incoming offers and chooses where to save or declines. A technician can
 also manually offer a short text instruction indicating a reference point on
 the displayed screen; the phone user decides whether to perform that action.
 No accessibility service or remote system touch is enabled.
+
+
+### 0.17 — Foreground shared workshop
+A phone owner may explicitly enable a foreground-only MobileCare workspace. The technician can update a small note, three checklist items, and select one of three workspace panels. Updates use a separate authenticated encryption key and short-lived consent lease. Leaving the workspace immediately prevents further application of updates locally, clears the shared document, and requests revocation. No OS input injection, accessibility service, background control, other-app navigation, or arbitrary commands are supported. The workspace is not a general phone remote-control feature.

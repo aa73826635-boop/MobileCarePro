@@ -19,10 +19,10 @@ import android.util.Base64;
 final class OnlineClient {
     private static final String BASE="https://mobilecare-pairing-beta.onrender.com/v2";
     final String id, token, peerKey, verification;
-    private final SecretKeySpec key,shareOut,shareIn;
+    private final SecretKeySpec key,shareOut,shareIn,workKey;
     static final int MAX_SHARE=512*1024;
     private long shareSeq,receivedSeq;
-    volatile boolean sharing;
+    volatile boolean sharing,workshopSupported;
     static final class FileOffer {
         final long seq; final String name; final byte[] bytes;
         FileOffer(long seq,String name,byte[] bytes){this.seq=seq;this.name=name;this.bytes=bytes;}
@@ -59,7 +59,7 @@ final class OnlineClient {
         KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair pair=gen.generateKeyPair();
         String pub=Base64.encodeToString(pair.getPublic().getEncoded(),Base64.NO_WRAP);
-        JSONObject r=request("/join",null,new JSONObject().put("code",code).put("consent",true).put("publicKey",pub).put("share",true),75000);
+        JSONObject r=request("/join",null,new JSONObject().put("code",code).put("consent",true).put("publicKey",pub).put("share",true).put("workspace",true),75000);
         return new OnlineClient(pair,r);
     }
     private OnlineClient(KeyPair pair,JSONObject r)throws Exception{
@@ -73,6 +73,7 @@ final class OnlineClient {
         key=new SecretKeySpec(expand(prk,"screen-key"),"AES");
         shareOut=new SecretKeySpec(expand(prk,"share-phone-to-pc"),"AES");
         shareIn=new SecretKeySpec(expand(prk,"share-pc-to-phone"),"AES");
+        workKey=new SecretKeySpec(expand(prk,"workshop-pc-state"),"AES");
         byte[] v=expand(prk,"verify");StringBuilder label=new StringBuilder();
         for(int i=0;i<8;i++){if(i>0&&i%2==0)label.append('-');label.append(String.format(java.util.Locale.ROOT,"%02X",v[i]&255));}
         verification=label.toString();
@@ -84,7 +85,7 @@ final class OnlineClient {
     boolean paired()throws Exception{
         JSONObject r=call("/status",new JSONObject());checkPeer(r);
         String status=r.getString("status");if(!status.equals("pending")&&!status.equals("paired"))throw new IOException("Invalid status");
-        sharing=r.optBoolean("shareEnabled");
+        sharing=r.optBoolean("shareEnabled");workshopSupported=r.optBoolean("workspaceSupported");
         return "paired".equals(status)&&r.optBoolean("localApproved")&&r.optBoolean("peerApproved");
     }
     void send(byte[] jpeg)throws Exception{
@@ -124,5 +125,27 @@ final class OnlineClient {
         return new FileOffer(n,safeName(new String(name,StandardCharsets.UTF_8)),bytes);
     }
     synchronized void discardFile(long n)throws Exception{call("/share-discard",new JSONObject().put("seq",n));receivedSeq=Math.max(receivedSeq,n);}
+    static final class WorkState {
+        final long seq; final String tab,note; final int checks;
+        WorkState(long seq,String tab,String note,int checks){this.seq=seq;this.tab=tab;this.note=note;this.checks=checks;}
+    }
+    void workEnable(String epoch)throws Exception {
+        if(!workshopSupported||!epoch.matches("[0-9a-f]{32}"))throw new IOException("Workshop unavailable");
+        call("/work-enable",new JSONObject().put("epoch",epoch).put("consent",true));
+    }
+    WorkState workPoll(String epoch,long after,long ack)throws Exception {
+        JSONObject r=call("/work-poll",new JSONObject().put("epoch",epoch).put("after",after).put("ack",ack));
+        if(r.isNull("data"))return null;
+        long n=r.getLong("seq");String enc=r.getString("data");if(n<=after||n>10000||enc.length()>2048)throw new IOException("Invalid state");
+        byte[] nonce=ByteBuffer.allocate(12).putInt(0).putLong(n).array();
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,workKey,new GCMParameterSpec(128,nonce));
+        cipher.updateAAD(utf(id+":workshop:"+epoch+":"+n));byte[] raw=cipher.doFinal(Base64.decode(enc,Base64.DEFAULT));
+        if(raw.length>1400)throw new IOException("Invalid state");
+        JSONObject s=new JSONObject(new String(raw,StandardCharsets.UTF_8));String tab=s.getString("tab"),note=s.getString("note");int checks=s.getInt("checks");
+        if(s.length()!=3||!(tab.equals("checklist")||tab.equals("notes")||tab.equals("help"))||utf(note).length>600||checks<0||checks>7)throw new IOException("Invalid state");
+        for(int i=0;i<note.length();i++){char ch=note.charAt(i);if((Character.isISOControl(ch)&&ch!='\n'&&ch!='\t')||Character.getType(ch)==Character.FORMAT)throw new IOException("Invalid note");}
+        return new WorkState(n,tab,note,checks);
+    }
+    void workStop(String epoch)throws Exception {call("/work-stop",new JSONObject().put("epoch",epoch));}
     void close(){try{call("/close",new JSONObject());}catch(Exception ignored){}}
 }

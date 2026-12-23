@@ -22,7 +22,7 @@ public class OnlineActivity extends Activity {
     private volatile boolean cancelled,handed;
     private EditText code;
     private TextView status,label;
-    private Button join,approve,stop,sendFile,receiveFile;
+    private Button join,approve,stop,sendFile,receiveFile,workshop;
     private TextView shareStatus;
     private volatile boolean fileBusy;
     private OnlineClient selectedSession,pendingSession;
@@ -32,7 +32,7 @@ public class OnlineActivity extends Activity {
         Design d=new Design(this);LinearLayout body=d.col();setContentView(d.root(body));
         LinearLayout hero=d.card(body);hero.setBackground(d.hero());
         ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);logo.setContentDescription("الشرماني تك");LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(d.d(64),d.d(64));lp.gravity=android.view.Gravity.CENTER;hero.addView(logo,lp);
-        d.heading(hero,"MobileCare Pro • 0.16","الشرماني تك | دعم عن بُعد عبر الإنترنت");
+        d.heading(hero,"MobileCare Pro • 0.17","الشرماني تك | دعم عن بُعد عبر الإنترنت");
         status=d.label("أنشئ دعوة من برنامج الكمبيوتر.",15,Design.TEAL,true);d.add(hero,status,12);
         LinearLayout card=d.card(body);d.heading(card,"رمز الدعوة","أدخل رمز الدعوة المكوّن من 7 أرقام. يعمل على شبكات مختلفة عبر الإنترنت فقط.");
         code=d.field("0000000",true);code.setInputType(InputType.TYPE_CLASS_NUMBER);code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});d.add(card,code,12);
@@ -47,6 +47,8 @@ public class OnlineActivity extends Activity {
         sendFile=d.button(share,"اختيار ملف وإرساله",true);receiveFile=d.button(share,"فحص الملفات الواردة / دليل اللمس",false);
         sendFile.setEnabled(false);receiveFile.setEnabled(false);
         sendFile.setOnClickListener(v->pickFile());receiveFile.setOnClickListener(v->peekFile());
+        LinearLayout interactive=d.card(body);d.heading(interactive,"مساحة الصيانة التفاعلية","يسمح لك هذا الوضع بالموافقة على تغيير تبويبات وقائمة وملاحظات التطبيق فقط.");
+        workshop=d.button(interactive,"فتح مساحة الصيانة",true);workshop.setEnabled(false);workshop.setOnClickListener(v->startActivity(new Intent(this,WorkshopActivity.class)));
         LinearLayout extras=d.card(body);d.heading(extras,"مختبر الجهاز والمظهر","الفحوصات المحلية لا تتطلب جلسة دعم.");
         d.button(extras,"تشخيص الجهاز والاتصال",false).setOnClickListener(v->startActivity(new Intent(this,DiagnosticsActivity.class)));
         d.button(extras,"اختيار لون التطبيق",false).setOnClickListener(v->{
@@ -54,14 +56,14 @@ public class OnlineActivity extends Activity {
             else Toast.makeText(this,"أنه الجلسة أولاً",Toast.LENGTH_SHORT).show();
         });
         LinearLayout support=d.card(body);d.heading(support,"الشرماني تك","الدعم: +966547435058 • سناب وتيك توك: br_7720");
-        d.button(support,"سياسة الخصوصية",false).setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-v016-attended-share/PRIVACY.md")));}catch(Exception e){Toast.makeText(this,"تعذر فتح الرابط",Toast.LENGTH_SHORT).show();}});
+        d.button(support,"سياسة الخصوصية",false).setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/aa73826635-boop/MobileCarePro/blob/mobilecare-v017-shared-workshop/PRIVACY.md")));}catch(Exception e){Toast.makeText(this,"تعذر فتح الرابط",Toast.LENGTH_SHORT).show();}});
         if(ProjectionService.active){join.setEnabled(false);code.setEnabled(false);status.setText(ProjectionService.status);}
         ui.post(update);
     }
     private final Runnable update=new Runnable(){public void run(){
         if(handed||ProjectionService.active){status.setText(ProjectionService.status);if(!ProjectionService.active)stop.setText("إنهاء والعودة");}else if(!cancelled&&client==null&&!join.isEnabled()&&!code.isEnabled()){/* connection may be pending */}
         OnlineClient current=ProjectionService.currentOnline();boolean ready=current!=null&&current.sharing&&!fileBusy;
-        sendFile.setEnabled(ready);receiveFile.setEnabled(ready);
+        sendFile.setEnabled(ready);receiveFile.setEnabled(ready);workshop.setEnabled(current!=null&&current.workshopSupported);
         ui.postDelayed(this,500);
     }};
     private void begin(){

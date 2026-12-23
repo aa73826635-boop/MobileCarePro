@@ -478,7 +478,7 @@ func run(bind string, port int, noBrowser bool) error {
     errs := make(chan error,1)
     go func(){errs <- adminServer.Serve(admin)}()
     url := "http://"+admin.Addr().String()+"/?key="+s.admin
-    fmt.Println("MobileCare Pro Ultimate 0.16 | Internet only")
+    fmt.Println("MobileCare Pro Ultimate 0.17 | Internet only")
     fmt.Println("Open on this PC:",url)
     fmt.Println("Keep this window open. Press Ctrl+C to stop.")
     if !noBrowser {if e:=openBrowser(url);e!=nil{fmt.Println("Could not open browser automatically.")}}

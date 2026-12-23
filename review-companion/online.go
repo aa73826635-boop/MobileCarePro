@@ -34,6 +34,9 @@ type relayReply struct {
  PeerKey string `json:"peerKey"`
  LocalApproved bool `json:"localApproved"`
  ShareEnabled bool `json:"shareEnabled"`
+ WorkSupported bool `json:"workspaceSupported"`
+ WorkEpoch string `json:"workspaceEpoch"`
+ WorkAck uint64 `json:"workspaceAck"`
  ExpiresAt int64 `json:"expiresAt"`
  Seq uint64 `json:"seq"`
  Data string `json:"data"`
@@ -86,6 +89,7 @@ type onlineScreen struct {
  seq uint64
  frame []byte
  share *onlineShare
+ workshop *onlineWorkshop
 }
 var onlineMu sync.Mutex
 var currentOnline *onlineScreen
@@ -95,11 +99,11 @@ func (s *onlineScreen) run(ctx context.Context){
  var id,tok string
  defer func(){
   if id!=""{_,_=relayCall(context.Background(),"/close",tok,map[string]any{"id":id},3*time.Second)}
-  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.share=nil;s.seq=0;if s.status!="error"{s.status="ended"};if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
+  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.share=nil;s.workshop=nil;s.seq=0;if s.status!="error"{s.status="ended"};if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
  }()
  key,e:=ecdh.P256().GenerateKey(rand.Reader);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}
  pub,e:=onlinePublic(key);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}
- r,e:=relayCall(ctx,"/create","",map[string]any{"consent":true,"publicKey":pub,"share":true},90*time.Second)
+ r,e:=relayCall(ctx,"/create","",map[string]any{"consent":true,"publicKey":pub,"share":true,"workspace":true},90*time.Second)
  if e!=nil{s.update("error","تعذر الوصول إلى خادم الإنترنت؛ أعد المحاولة");return}
  id,tok=r.ID,r.Token
  if len(id)!=64||len(tok)!=64||len(r.Code)!=7{s.update("error","استجابة خادم غير صالحة");return}
@@ -140,10 +144,13 @@ func (s *onlineScreen) run(ctx context.Context){
     if r.Status!="paired"{continue}
     var sharing *onlineShare
     if r.ShareEnabled{sharing,e=newOnlineShare(ctx,key,peer,id,tok);if e!=nil{s.update("error","تعذر إنشاء مفاتيح مشاركة الملفات");return}}
-    s.mu.Lock();s.expires=r.ExpiresAt;s.status="paired";s.share=sharing;s.note="جلسة دعم عبر الإنترنت • انتظار الشاشة";s.mu.Unlock()
+    var workshop *onlineWorkshop
+    if r.WorkSupported{workshop,e=newWorkshop(ctx,key,peer,id,tok);if e!=nil{s.update("error","تعذر إنشاء مفاتيح مساحة الصيانة");return}}
+    s.mu.Lock();s.expires=r.ExpiresAt;s.status="paired";s.share=sharing;s.workshop=workshop;s.note="جلسة دعم عبر الإنترنت • انتظار الشاشة";s.mu.Unlock()
    }
    r,e=relayCall(ctx,"/read",tok,map[string]any{"id":id,"after":seq},8*time.Second)
    if e!=nil{s.update("error","انتهت المشاركة أو انقطع الاتصال");return}
+   s.mu.Lock();workshop:=s.workshop;s.mu.Unlock();if workshop!=nil{workshop.observe(r.WorkEpoch,r.WorkAck)}
    if r.Data==""{continue}
    if r.Seq<=seq{s.update("error","رُفضت صورة مكررة");return}
    b,e:=openScreen(a,id,r.Seq,r.Data);if e!=nil{s.update("error","فشل التحقق من تشفير الصورة");return}
@@ -153,6 +160,7 @@ func (s *onlineScreen) run(ctx context.Context){
 }
 func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
  if !strings.HasPrefix(r.URL.Path,"/online/"){return false}
+ if strings.HasPrefix(r.URL.Path,"/online/workshop/"){workspaceAdmin(w,r);return true}
  if strings.HasPrefix(r.URL.Path,"/online/share/"){onlineShareAdmin(w,r);return true}
  switch{
  case r.Method=="POST"&&r.URL.Path=="/online/start":
@@ -161,7 +169,7 @@ func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
   s:=&onlineScreen{cancel:cancel,approve:make(chan string,1),status:"connecting",note:"جارٍ تشغيل خدمة الإنترنت؛ قد يستغرق ذلك دقيقة"}
   currentOnline=s;onlineMu.Unlock();go s.run(ctx);sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="POST"&&r.URL.Path=="/online/stop":
-  if s:=onlineSnapshot();s!=nil{s.cancel();s.mu.Lock();s.frame=nil;s.share=nil;s.code="";s.status="ended";s.note="تم إنهاء الجلسة";s.mu.Unlock()};sendJSON(w,200,map[string]bool{"ok":true})
+  if s:=onlineSnapshot();s!=nil{s.cancel();s.mu.Lock();s.frame=nil;s.share=nil;s.workshop=nil;s.code="";s.status="ended";s.note="تم إنهاء الجلسة";s.mu.Unlock()};sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="POST"&&r.URL.Path=="/online/approve":
   s:=onlineSnapshot();m,ok:=jsonBody(w,r);if !ok{return true}
   if s==nil{problem(w,409,"no session");return true}
@@ -171,7 +179,7 @@ func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
   select{case s.approve<-label:default:};sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="GET"&&r.URL.Path=="/online/status":
   s:=onlineSnapshot();if s==nil{sendJSON(w,200,map[string]any{"status":"idle","note":"الربط عبر الإنترنت غير نشط"});return true}
-  s.mu.Lock();defer s.mu.Unlock();sendJSON(w,200,map[string]any{"status":s.status,"note":s.note,"code":s.code,"verification":s.verification,"expires":s.expires,"seq":s.seq,"share":s.share!=nil&&s.status=="paired"})
+  s.mu.Lock();defer s.mu.Unlock();workReady,workAck:=s.workshop.ready();sendJSON(w,200,map[string]any{"workshop":workReady&&s.status=="paired","workshopAck":workAck,"status":s.status,"note":s.note,"code":s.code,"verification":s.verification,"expires":s.expires,"seq":s.seq,"share":s.share!=nil&&s.status=="paired"})
  case r.Method=="GET"&&r.URL.Path=="/online/frame":
   s:=onlineSnapshot();if s==nil{problem(w,404,"no frame");return true}
   s.mu.Lock();b:=s.frame;s.mu.Unlock();if len(b)==0{problem(w,404,"no frame");return true};headers(w);w.Header().Set("Content-Type","image/jpeg");_,_=w.Write(b)

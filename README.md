@@ -1,4 +1,4 @@
-# MobileCare Pro Ultimate 0.16 — attended file sharing
+# MobileCare Pro Ultimate 0.17 — attended file sharing
 This experimental Internet-only release provides consensual screen viewing plus explicit single-file offers up to 512 KiB in either direction. The recipient chooses whether and where to save. Screen clicks on the desktop identify a reference point and can be sent as an optional text guide; they never inject system touch. All sharing is transient, end-to-end encrypted, and requires a verified session. Older versions continue screen viewing but cannot use file offers.
 
 # MobileCare Pro Ultimate 0.15 — Internet only
@@ -43,3 +43,7 @@ view-only. No iOS client or unattended access is included.
 - A stale edit revision prevents overwriting an order changed in another tab.
 - Password-protected local workshop backups: AES-256-GCM and PBKDF2-SHA256, randomized salt and nonce, authenticated versioned format. Preview counts before replacement, and keep a pre-restore encrypted recovery copy. Only the local owner can export or restore. No staff account secrets are included. No automatic cloud upload.
 - A backup is not a substitute for Windows filesystem permissions, and a forgotten backup password cannot be recovered. Back up the previous database before any downgrade: earlier desktop versions do not retain new fields when saving orders.
+
+
+### 0.17 — Foreground shared workshop
+A phone owner may explicitly enable a foreground-only MobileCare workspace. The technician can update a small note, three checklist items, and select one of three workspace panels. Updates use a separate authenticated encryption key and short-lived consent lease. Leaving the workspace immediately prevents further application of updates locally, clears the shared document, and requests revocation. No OS input injection, accessibility service, background control, other-app navigation, or arbitrary commands are supported. The workspace is not a general phone remote-control feature.
