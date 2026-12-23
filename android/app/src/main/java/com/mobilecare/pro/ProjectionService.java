@@ -42,6 +42,7 @@ public final class ProjectionService extends Service {
     @Override public int onStartCommand(Intent i,int flags,int startId){
         if(i==null || "STOP".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
+        if(!i.getBooleanExtra("online",false)){stopSelf();return START_NOT_STICKY;}
         try {
             String invite=i.getStringExtra("invitation");
             int result=i.getIntExtra("result",Activity.RESULT_CANCELED);

@@ -89,7 +89,7 @@ func (s *onlineScreen) run(ctx context.Context){
  var id,tok string
  defer func(){
   if id!=""{_,_=relayCall(context.Background(),"/close",tok,map[string]any{"id":id},3*time.Second)}
-  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.seq=0;s.status="ended";if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
+  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.seq=0;if s.status!="error"{s.status="ended"};if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
  }()
  key,e:=ecdh.P256().GenerateKey(rand.Reader);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}
  pub,e:=onlinePublic(key);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}

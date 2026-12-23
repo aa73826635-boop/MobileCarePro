@@ -1,5 +1,10 @@
+# MobileCare Pro Ultimate 0.15 — Internet only
+Open the desktop companion, create a seven-digit internet invitation, and enter it in Android. Compare the separate verification label using a trusted channel. Both people approve; Android then requests screen sharing and shows the sharing notification. Only screen viewing is supported remotely. The desktop dashboard listens only on loopback. No LAN discovery, direct IP, mobile file access, keyboard/touch, or reverse computer control is available. Local diagnostics and workshop tools remain available. Render Free may take time to wake up and has usage limits.
+
+APK updates require the same package name and signing certificate, and a higher version code. Install the Google Play update if the original was installed from Play; standalone APKs cannot replace a differently signed copy. Do not delete the original before preserving its data.
+
 # MobileCare Pro 0.10 — attended internet screen-sharing beta
-MobileCare Pro by Sharmani Tech. Existing local network support remains separate.
+MobileCare Pro by Sharmani Tech. Historical notes below describe earlier releases.
 The experimental internet screen view uses a seven-digit, one-use invitation,
 explicit independent approval on Windows and Android, an independently compared
 64-bit verification label derived from ephemeral P-256 ECDH and HKDF-SHA256,
@@ -28,7 +33,7 @@ view-only. No iOS client or unattended access is included.
 - Read-only problem-device/driver and iPhone USB detection, Windows optional driver update UI.
 - Android internet relay HTTPS health check, initiated by the device owner.
 - Native iOS diagnostic SwiftUI source only; no full-device iOS control, no signed IPA.
-- Existing attended, encrypted internet screen sharing and LAN controls are unchanged.
+- Historical 0.12 functionality; LAN controls are no longer available in 0.15.
 
 ### 0.13 desktop workshop update (Android APK remains 0.12)
 - Pre-/post-repair checklists, due dates and overdue status/filters, printable results.

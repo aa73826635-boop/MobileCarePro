@@ -456,109 +456,38 @@ func lanIPs() []net.IP {
 	}
 	return out
 }
+// Only the local dashboard listens; mobile traffic uses outbound HTTPS relay requests.
+func internetOnlyAdmin(s *state, host string) http.Handler {
+    inner := adminHandler(s, host)
+    return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+        p:=r.URL.Path
+        if p=="/"||p=="/ultimate"||strings.HasPrefix(p,"/ultimate/")||strings.HasPrefix(p,"/online/")||strings.HasPrefix(p,"/apk/")||strings.HasPrefix(p,"/adb/"){
+            inner.ServeHTTP(w,r);return
+        }
+        problem(w,404,"Internet-only edition")
+    })
+}
 func run(bind string, port int, noBrowser bool) error {
-	automatic := bind == ""
-	if automatic {
-		bind = detectIP()
-	}
-	ip := net.ParseIP(bind)
-	if ip == nil || !privateIPv4(ip) || port < 0 || port > 65535 {
-		return errors.New("choose a valid local IPv4 address and port")
-	}
-	phone, fallback, e := listenMobile(bind, port)
-	if e != nil {
-		return e
-	}
-	defer phone.Close()
-	listeners := []net.Listener{phone}
-	endpoints := []string{phone.Addr().String()}
-	extra := []net.IP{}
-	boundPort := phone.Addr().(*net.TCPAddr).Port
-	if automatic {
-		for _, candidate := range lanIPs() {
-			if candidate.Equal(ip) {
-				continue
-			}
-			l, err := net.Listen("tcp4", net.JoinHostPort(candidate.String(), strconv.Itoa(boundPort)))
-			if err != nil {
-				continue
-			}
-			defer l.Close()
-			listeners = append(listeners, l)
-			endpoints = append(endpoints, l.Addr().String())
-			extra = append(extra, candidate)
-		}
-	}
-	cert, fp, e := identity(ip, extra...)
-	if e != nil {
-		return e
-	}
-	admin, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		return e
-	}
-	defer admin.Close()
-	s := makeState(phone.Addr().String(), fp)
-	s.addresses = endpoints
-	discovery, err := listenDiscovery(s)
-	if err != nil {
-		fmt.Printf("Automatic discovery unavailable (UDP %d); use direct address and verification shown in the dashboard.\n", discoveryPort)
-	} else {
-		defer discovery.Close()
-	}
-	phoneServer := server(phoneHandler(s))
-	phoneServer.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-	adminServer := server(adminHandler(s, admin.Addr().String()))
-	defer phoneServer.Close()
-	defer adminServer.Close()
-	errs := make(chan error, len(listeners)+1)
-	for _, l := range listeners {
-		go func(l net.Listener) { errs <- phoneServer.ServeTLS(l, "", "") }(l)
-	}
-	go func() { errs <- adminServer.Serve(admin) }()
-	url := "http://" + admin.Addr().String() + "/?key=" + s.admin
-	fmt.Println("MobileCare Pro Ultimate 0.14 | Windows portable")
-	if fallback {
-		fmt.Printf("Preferred port %d is busy. Using a free port automatically.\n", port)
-	}
-	for _, endpoint := range endpoints {
-		fmt.Println("LAN:", endpoint)
-	}
-	fmt.Println("Verification:", verificationLabel(fp))
-	if ip.IsLoopback() {
-		fmt.Println("No Wi-Fi LAN IP detected. Run with --bind YOUR_LOCAL_IP, or connect to Wi-Fi first.")
-	}
-	fmt.Println("Open on this PC:", url)
-	fmt.Println("Keep this window open. Press Ctrl+C to stop.")
-	if !noBrowser {
-		if e := openBrowser(url); e != nil {
-			fmt.Println("Could not open browser automatically.")
-		}
-	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
-	defer signal.Stop(stop)
-	for {
-		select {
-		case <-ticker.C:
-			s.mu.Lock()
-			s.expireLocked()
-			s.mu.Unlock()
-		case <-stop:
-			return nil
-		case e := <-errs:
-			if e != nil && !errors.Is(e, http.ErrServerClosed) {
-				return e
-			}
-			return nil
-		}
-	}
+    // Legacy flags remain accepted for portable launcher compatibility.
+    admin, e := net.Listen("tcp4", "127.0.0.1:0")
+    if e != nil {return e};defer admin.Close()
+    s := makeState("", "")
+    adminServer := server(internetOnlyAdmin(s,admin.Addr().String()))
+    defer adminServer.Close()
+    defer func(){if x:=onlineSnapshot();x!=nil{x.cancel()}}()
+    errs := make(chan error,1)
+    go func(){errs <- adminServer.Serve(admin)}()
+    url := "http://"+admin.Addr().String()+"/?key="+s.admin
+    fmt.Println("MobileCare Pro Ultimate 0.15 | Internet only")
+    fmt.Println("Open on this PC:",url)
+    fmt.Println("Keep this window open. Press Ctrl+C to stop.")
+    if !noBrowser {if e:=openBrowser(url);e!=nil{fmt.Println("Could not open browser automatically.")}}
+    stop:=make(chan os.Signal,1);signal.Notify(stop,os.Interrupt);defer signal.Stop(stop)
+    select{case <-stop:return nil;case e:= <-errs:if e!=nil&&!errors.Is(e,http.ErrServerClosed){return e};return nil}
 }
 func main() {
-	bind := flag.String("bind", "", "private LAN IPv4 address (default: available private interfaces)")
-	port := flag.Int("port", 8765, "preferred mobile HTTPS port (auto fallback if occupied; 0 for automatic)")
+	bind := flag.String("bind", "", "legacy flag (ignored; Internet only)")
+	port := flag.Int("port", 8765, "legacy flag (ignored; local dashboard uses an automatic port)")
 	noBrowser := flag.Bool("no-browser", false, "do not open browser")
 	flag.Parse()
 	if e := run(*bind, *port, *noBrowser); e != nil {

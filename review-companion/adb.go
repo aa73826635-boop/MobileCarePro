@@ -138,7 +138,7 @@ func adbAdmin(w http.ResponseWriter, r *http.Request) bool {
 		}
 		out, e := adbRun(path, "-s", serial, "install", "-r", apkPath)
 		if e != nil {
-			sendJSON(w, 502, map[string]any{"error": "install failed", "output": out})
+			sendJSON(w, 502, map[string]any{"error": installFailureAdvice(out), "output": out})
 			return true
 		}
 		sendJSON(w, 200, map[string]any{"output": out, "ok": true})
@@ -198,4 +198,15 @@ func adbAdmin(w http.ResponseWriter, r *http.Request) bool {
 	}
 	sendJSON(w, 200, map[string]any{"output": out, "ok": true})
 	return true
+}
+
+func installFailureAdvice(out string) string {
+ switch {
+ case strings.Contains(out,"INSTALL_FAILED_UPDATE_INCOMPATIBLE"): return "توقيع النسخة المثبتة مختلف. استخدم تحديثًا من مصدر النسخة الأصلية؛ لا تحذف التطبيق قبل حفظ بياناتك."
+ case strings.Contains(out,"INSTALL_FAILED_VERSION_DOWNGRADE"): return "إصدار النسخة المثبتة أعلى من هذا الملف. استخدم تحديثًا أحدث."
+ case strings.Contains(out,"INSTALL_FAILED_INSUFFICIENT_STORAGE"): return "مساحة التخزين غير كافية."
+ case strings.Contains(out,"INSTALL_FAILED_OLDER_SDK"): return "إصدار Android غير مدعوم."
+ case strings.Contains(out,"INSTALL_FAILED_USER_RESTRICTED"): return "لم يسمح النظام بالتثبيت. راجع موافقة صاحب الجهاز وسياسة التثبيت."
+ default: return "تعذر التثبيت؛ راجع نتيجة Android أدناه."
+ }
 }

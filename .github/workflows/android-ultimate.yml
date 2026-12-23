@@ -1,7 +1,7 @@
-name: MobileCare 0.14 unsigned build for private signing
+name: MobileCare 0.15 unsigned build for private signing
 on:
   push:
-    branches: [mobilecare-v014-colors-reports]
+    branches: [mobilecare-v015-online-only]
     paths: ['android/**', '.github/workflows/android-ultimate.yml']
 permissions:
   contents: read
@@ -35,16 +35,16 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
           gradle -p android --no-daemon :app:assembleRelease :app:bundleRelease
           mkdir -p artifact
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifact/MobileCarePro-v0.14-unsigned.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab artifact/MobileCarePro-v0.14-unsigned.aab
-          "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging artifact/MobileCarePro-v0.14-unsigned.apk > artifact/badging.txt
-          grep -F "versionCode='14' versionName='0.14.0'" artifact/badging.txt
-          "$SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 artifact/MobileCarePro-v0.14-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifact/MobileCarePro-v0.15-unsigned.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab artifact/MobileCarePro-v0.15-unsigned.aab
+          "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging artifact/MobileCarePro-v0.15-unsigned.apk > artifact/badging.txt
+          grep -F "versionCode='15' versionName='0.15.0'" artifact/badging.txt
+          "$SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 artifact/MobileCarePro-v0.15-unsigned.apk
           cp "$SDK_ROOT/build-tools/35.0.0/lib/apksigner.jar" artifact/apksigner.jar
           (cd artifact; sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: mobilecare-v014-android
+          name: mobilecare-v015-android
           path: artifact/
           if-no-files-found: error
           retention-days: 7
