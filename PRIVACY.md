@@ -49,3 +49,16 @@ owner request. They contain customer/workshop records, not staff passwords or
 account files. Restoring requires local preview and confirmation, and preserves
 a new encrypted recovery copy of the prior database locally. This does not
 encrypt the active local workshop database or change Windows account permissions.
+
+## Version 0.16 — attended single-file exchange and touch guidance
+When both participants use 0.16 and approve a verified session, either participant
+may explicitly select and offer a single file of at most 512 KiB. File name and
+content are encrypted using direction-specific session keys before transmission.
+The relay holds at most one opaque offer per participant in volatile memory for
+up to 90 seconds; offers are discarded upon acceptance, rejection or session
+termination. No remote folder enumeration, arbitrary commands, background file
+collection, or automatic installation is provided. The recipient explicitly
+checks incoming offers and chooses where to save or declines. A technician can
+also manually offer a short text instruction indicating a reference point on
+the displayed screen; the phone user decides whether to perform that action.
+No accessibility service or remote system touch is enabled.

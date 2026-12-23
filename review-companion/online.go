@@ -33,6 +33,7 @@ type relayReply struct {
  Status string `json:"status"`
  PeerKey string `json:"peerKey"`
  LocalApproved bool `json:"localApproved"`
+ ShareEnabled bool `json:"shareEnabled"`
  ExpiresAt int64 `json:"expiresAt"`
  Seq uint64 `json:"seq"`
  Data string `json:"data"`
@@ -45,21 +46,25 @@ func relayCall(ctx context.Context,path,tok string,payload map[string]any,timeou
  req.Header.Set("Content-Type","application/json");if tok!=""{req.Header.Set("Authorization","Bearer "+tok)}
  res,e:=onlineHTTP.Do(req);if e!=nil{return out,e};defer res.Body.Close()
  if res.StatusCode<200||res.StatusCode>=300{return out,fmt.Errorf("relay status %d",res.StatusCode)}
- b,e=io.ReadAll(io.LimitReader(res.Body,310000));if e!=nil{return out,e};e=json.Unmarshal(b,&out);return out,e
+ b,e=io.ReadAll(io.LimitReader(res.Body,730000));if e!=nil{return out,e};e=json.Unmarshal(b,&out);return out,e
 }
 func onlinePublic(k *ecdh.PrivateKey)(string,error){
  der,e:=x509.MarshalPKIXPublicKey(k.PublicKey());return base64.StdEncoding.EncodeToString(der),e
 }
-func onlineKeys(k *ecdh.PrivateKey,peer,id string)(cipher.AEAD,string,error){
- b,e:=base64.StdEncoding.DecodeString(peer);if e!=nil{return nil,"",e}
- p,e:=x509.ParsePKIXPublicKey(b);if e!=nil{return nil,"",e}
+func onlineMaterial(k *ecdh.PrivateKey,peer,id string)(func(string)[]byte,error){
+ b,e:=base64.StdEncoding.DecodeString(peer);if e!=nil{return nil,e}
+ p,e:=x509.ParsePKIXPublicKey(b);if e!=nil{return nil,e}
  var pub *ecdh.PublicKey
  switch v:=p.(type){case *ecdsa.PublicKey:pub,e=v.ECDH();case *ecdh.PublicKey:pub=v;default:e=errors.New("invalid peer")}
- if e!=nil||pub==nil||pub.Curve()!=ecdh.P256(){return nil,"",errors.New("invalid P256 peer")}
- shared,e:=k.ECDH(pub);if e!=nil{return nil,"",e}
+ if e!=nil||pub==nil||pub.Curve()!=ecdh.P256(){return nil,errors.New("invalid P256 peer")}
+ shared,e:=k.ECDH(pub);if e!=nil{return nil,e}
  salt:=sha256.Sum256([]byte("MobileCare screen v1:"+id))
  m:=hmac.New(sha256.New,salt[:]);m.Write(shared);prk:=m.Sum(nil)
  expand:=func(label string)[]byte{h:=hmac.New(sha256.New,prk);h.Write([]byte(label));h.Write([]byte{1});return h.Sum(nil)}
+ return expand,nil
+}
+func onlineKeys(k *ecdh.PrivateKey,peer,id string)(cipher.AEAD,string,error){
+ expand,e:=onlineMaterial(k,peer,id);if e!=nil{return nil,"",e}
  block,e:=aes.NewCipher(expand("screen-key"));if e!=nil{return nil,"",e}
  a,e:=cipher.NewGCM(block);v:=strings.ToUpper(hex.EncodeToString(expand("verify")[:8]));return a,v[:4]+"-"+v[4:8]+"-"+v[8:12]+"-"+v[12:],e
 }
@@ -80,6 +85,7 @@ type onlineScreen struct {
  expires int64
  seq uint64
  frame []byte
+ share *onlineShare
 }
 var onlineMu sync.Mutex
 var currentOnline *onlineScreen
@@ -89,11 +95,11 @@ func (s *onlineScreen) run(ctx context.Context){
  var id,tok string
  defer func(){
   if id!=""{_,_=relayCall(context.Background(),"/close",tok,map[string]any{"id":id},3*time.Second)}
-  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.seq=0;if s.status!="error"{s.status="ended"};if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
+  s.mu.Lock();s.code="";s.verification="";s.frame=nil;s.share=nil;s.seq=0;if s.status!="error"{s.status="ended"};if ctx.Err()!=nil{s.note="تم إنهاء الجلسة"};s.mu.Unlock()
  }()
  key,e:=ecdh.P256().GenerateKey(rand.Reader);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}
  pub,e:=onlinePublic(key);if e!=nil{s.update("error","تعذر إنشاء مفاتيح التشفير");return}
- r,e:=relayCall(ctx,"/create","",map[string]any{"consent":true,"publicKey":pub},90*time.Second)
+ r,e:=relayCall(ctx,"/create","",map[string]any{"consent":true,"publicKey":pub,"share":true},90*time.Second)
  if e!=nil{s.update("error","تعذر الوصول إلى خادم الإنترنت؛ أعد المحاولة");return}
  id,tok=r.ID,r.Token
  if len(id)!=64||len(tok)!=64||len(r.Code)!=7{s.update("error","استجابة خادم غير صالحة");return}
@@ -132,19 +138,22 @@ func (s *onlineScreen) run(ctx context.Context){
     r,e=relayCall(ctx,"/status",tok,map[string]any{"id":id},8*time.Second)
     if e!=nil||r.PeerKey!=peer{s.update("error","انتهت الدعوة أو تغيرت الهوية");return}
     if r.Status!="paired"{continue}
-    s.mu.Lock();s.expires=r.ExpiresAt;s.status="paired";s.note="جلسة عرض عبر الإنترنت • انتظار الشاشة";s.mu.Unlock()
+    var sharing *onlineShare
+    if r.ShareEnabled{sharing,e=newOnlineShare(ctx,key,peer,id,tok);if e!=nil{s.update("error","تعذر إنشاء مفاتيح مشاركة الملفات");return}}
+    s.mu.Lock();s.expires=r.ExpiresAt;s.status="paired";s.share=sharing;s.note="جلسة دعم عبر الإنترنت • انتظار الشاشة";s.mu.Unlock()
    }
    r,e=relayCall(ctx,"/read",tok,map[string]any{"id":id,"after":seq},8*time.Second)
    if e!=nil{s.update("error","انتهت المشاركة أو انقطع الاتصال");return}
    if r.Data==""{continue}
    if r.Seq<=seq{s.update("error","رُفضت صورة مكررة");return}
    b,e:=openScreen(a,id,r.Seq,r.Data);if e!=nil{s.update("error","فشل التحقق من تشفير الصورة");return}
-   seq=r.Seq;s.mu.Lock();s.seq=seq;s.frame=b;s.note="مشاركة شاشة مشفّرة • عرض فقط";s.mu.Unlock()
+   seq=r.Seq;s.mu.Lock();s.seq=seq;s.frame=b;s.note="مشاركة شاشة مشفّرة • ملفات مختارة يدويًا";s.mu.Unlock()
   }
  }
 }
 func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
  if !strings.HasPrefix(r.URL.Path,"/online/"){return false}
+ if strings.HasPrefix(r.URL.Path,"/online/share/"){onlineShareAdmin(w,r);return true}
  switch{
  case r.Method=="POST"&&r.URL.Path=="/online/start":
   onlineMu.Lock();old:=currentOnline;if old!=nil{old.cancel()}
@@ -152,7 +161,7 @@ func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
   s:=&onlineScreen{cancel:cancel,approve:make(chan string,1),status:"connecting",note:"جارٍ تشغيل خدمة الإنترنت؛ قد يستغرق ذلك دقيقة"}
   currentOnline=s;onlineMu.Unlock();go s.run(ctx);sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="POST"&&r.URL.Path=="/online/stop":
-  if s:=onlineSnapshot();s!=nil{s.cancel();s.mu.Lock();s.frame=nil;s.code="";s.status="ended";s.note="تم إنهاء الجلسة";s.mu.Unlock()};sendJSON(w,200,map[string]bool{"ok":true})
+  if s:=onlineSnapshot();s!=nil{s.cancel();s.mu.Lock();s.frame=nil;s.share=nil;s.code="";s.status="ended";s.note="تم إنهاء الجلسة";s.mu.Unlock()};sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="POST"&&r.URL.Path=="/online/approve":
   s:=onlineSnapshot();m,ok:=jsonBody(w,r);if !ok{return true}
   if s==nil{problem(w,409,"no session");return true}
@@ -162,7 +171,7 @@ func onlineAdmin(w http.ResponseWriter,r *http.Request)bool{
   select{case s.approve<-label:default:};sendJSON(w,200,map[string]bool{"ok":true})
  case r.Method=="GET"&&r.URL.Path=="/online/status":
   s:=onlineSnapshot();if s==nil{sendJSON(w,200,map[string]any{"status":"idle","note":"الربط عبر الإنترنت غير نشط"});return true}
-  s.mu.Lock();defer s.mu.Unlock();sendJSON(w,200,map[string]any{"status":s.status,"note":s.note,"code":s.code,"verification":s.verification,"expires":s.expires,"seq":s.seq})
+  s.mu.Lock();defer s.mu.Unlock();sendJSON(w,200,map[string]any{"status":s.status,"note":s.note,"code":s.code,"verification":s.verification,"expires":s.expires,"seq":s.seq,"share":s.share!=nil&&s.status=="paired"})
  case r.Method=="GET"&&r.URL.Path=="/online/frame":
   s:=onlineSnapshot();if s==nil{problem(w,404,"no frame");return true}
   s.mu.Lock();b:=s.frame;s.mu.Unlock();if len(b)==0{problem(w,404,"no frame");return true};headers(w);w.Header().Set("Content-Type","image/jpeg");_,_=w.Write(b)

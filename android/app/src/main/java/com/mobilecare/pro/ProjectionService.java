@@ -28,6 +28,8 @@ public final class ProjectionService extends Service {
     private ImageReader reader;
     private volatile PinnedClient client;
     private OnlineClient online;
+    private static volatile OnlineClient liveOnline;
+    static OnlineClient currentOnline(){return active?liveOnline:null;}
     private volatile boolean stopped=true;
     private volatile boolean controlRequested=false, fullDisplayVerified=false, keepAccess=false, keyboardRequested=false;
     private volatile long deadline;
@@ -60,7 +62,7 @@ public final class ProjectionService extends Service {
             if(!viaInternet && tree!=null && android.provider.DocumentsContract.isTreeUri(tree))files=new FolderAccess(getContentResolver(),tree);
             fullDisplayVerified=Build.VERSION.SDK_INT<34;
             notification();
-            stopped=false;active=true;status="جاري الاتصال بالكمبيوتر...";
+            stopped=false;active=true;liveOnline=online;status="جاري الاتصال بالكمبيوتر...";
             deadline=SystemClock.elapsedRealtime()+(viaInternet?15:30)*60*1000L;
             worker=new HandlerThread("MobileCare capture");worker.start();handler=new Handler(worker.getLooper());
             MediaProjectionManager m=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
@@ -165,7 +167,7 @@ public final class ProjectionService extends Service {
         try{
             if(online==null||!online.paired()){end("انتهت الموافقة على الجلسة");return;}
             byte[] frame=capture();if(!stopped&&frame!=null)online.send(frame);
-            status="المشاركة نشطة • عبر الإنترنت • عرض فقط";
+            status="المشاركة نشطة • عبر الإنترنت • عرض ومشاركة ملفات باختيارك";
         }catch(Exception e){end("انقطع اتصال الإنترنت؛ توقفت المشاركة");return;}
         if(!stopped)handler.postDelayed(this::onlineTick,1200);
     }
@@ -210,7 +212,7 @@ public final class ProjectionService extends Service {
     private void closeRemote(PinnedClient c){try{if(c!=null&&!c.token.isEmpty())c.json("/stop",new JSONObject(),true);}catch(Exception ignored){}}
     private void end(String message){status=message;stopped=true;stopSelf();}
     @Override public void onDestroy(){
-        stopped=true;active=false;
+        stopped=true;active=false;liveOnline=null;
         if(controlRequested&&!keepAccess)TouchService.disableAfterSession();
         controlRequested=false;keyboardRequested=false;keepAccess=false;fullDisplayVerified=false;lastFrame=null;files=null;
         if(status.startsWith("المشاركة نشطة")||status.startsWith("جاري"))status="تم إيقاف المشاركة";

@@ -15,11 +15,18 @@ import java.security.*;
 import java.security.spec.*;
 import android.util.Base64;
 
-/** Screen-only transport. The relay never receives the decryption key. */
+/** Attended screen and explicit single-file exchange. Separate authenticated keys for each direction. */
 final class OnlineClient {
     private static final String BASE="https://mobilecare-pairing-beta.onrender.com/v2";
     final String id, token, peerKey, verification;
-    private final SecretKeySpec key;
+    private final SecretKeySpec key,shareOut,shareIn;
+    static final int MAX_SHARE=512*1024;
+    private long shareSeq,receivedSeq;
+    volatile boolean sharing;
+    static final class FileOffer {
+        final long seq; final String name; final byte[] bytes;
+        FileOffer(long seq,String name,byte[] bytes){this.seq=seq;this.name=name;this.bytes=bytes;}
+    }
     private long seq;
     private static OnlineClient handoff;
     static synchronized boolean offer(OnlineClient c){if(handoff!=null)return false;handoff=c;return true;}
@@ -43,7 +50,7 @@ final class OnlineClient {
             int status=c.getResponseCode();if(status<200||status>=300)throw new IOException("Session rejected");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){
                 byte[] buf=new byte[4096];int n;
-                while((n=in.read(buf))!=-1){if(b.size()+n>4096)throw new IOException("Response too large");b.write(buf,0,n);}
+                while((n=in.read(buf))!=-1){if(b.size()+n>(path.equals("/share-peek")?730000:4096))throw new IOException("Response too large");b.write(buf,0,n);}
                 return new JSONObject(new String(b.toByteArray(),StandardCharsets.UTF_8));
             }
         }finally{c.disconnect();}
@@ -52,7 +59,7 @@ final class OnlineClient {
         KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair pair=gen.generateKeyPair();
         String pub=Base64.encodeToString(pair.getPublic().getEncoded(),Base64.NO_WRAP);
-        JSONObject r=request("/join",null,new JSONObject().put("code",code).put("consent",true).put("publicKey",pub),75000);
+        JSONObject r=request("/join",null,new JSONObject().put("code",code).put("consent",true).put("publicKey",pub).put("share",true),75000);
         return new OnlineClient(pair,r);
     }
     private OnlineClient(KeyPair pair,JSONObject r)throws Exception{
@@ -64,6 +71,8 @@ final class OnlineClient {
         byte[] salt=MessageDigest.getInstance("SHA-256").digest(utf("MobileCare screen v1:"+id));
         byte[] prk=hmac(salt,shared);
         key=new SecretKeySpec(expand(prk,"screen-key"),"AES");
+        shareOut=new SecretKeySpec(expand(prk,"share-phone-to-pc"),"AES");
+        shareIn=new SecretKeySpec(expand(prk,"share-pc-to-phone"),"AES");
         byte[] v=expand(prk,"verify");StringBuilder label=new StringBuilder();
         for(int i=0;i<8;i++){if(i>0&&i%2==0)label.append('-');label.append(String.format(java.util.Locale.ROOT,"%02X",v[i]&255));}
         verification=label.toString();
@@ -75,6 +84,7 @@ final class OnlineClient {
     boolean paired()throws Exception{
         JSONObject r=call("/status",new JSONObject());checkPeer(r);
         String status=r.getString("status");if(!status.equals("pending")&&!status.equals("paired"))throw new IOException("Invalid status");
+        sharing=r.optBoolean("shareEnabled");
         return "paired".equals(status)&&r.optBoolean("localApproved")&&r.optBoolean("peerApproved");
     }
     void send(byte[] jpeg)throws Exception{
@@ -84,5 +94,35 @@ final class OnlineClient {
         c.updateAAD(utf(id+":"+n));String data=Base64.encodeToString(c.doFinal(jpeg),Base64.NO_WRAP);
         call("/frame",new JSONObject().put("seq",n).put("data",data));
     }
+    private static String safeName(String name){
+        if(name==null||name.isEmpty()||name.equals(".")||name.equals("..")||name.length()>128||name.indexOf('/')>=0||name.indexOf('\\')>=0)throw new IllegalArgumentException("Invalid file name");
+        for(int i=0;i<name.length();i++){char c=name.charAt(i);if(Character.isISOControl(c)||Character.getType(c)==Character.FORMAT)throw new IllegalArgumentException("Invalid file name");}
+        return name;
+    }
+    private byte[] cryptShare(int mode,SecretKeySpec sk,String direction,long n,byte[] data)throws Exception{
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        byte[] nonce=ByteBuffer.allocate(12).putInt(0).putLong(n).array();
+        c.init(mode,sk,new GCMParameterSpec(128,nonce));c.updateAAD(utf(id+":share:"+direction+":"+n));return c.doFinal(data);
+    }
+    synchronized void offerFile(String name,byte[] data)throws Exception{
+        if(!sharing||data.length>MAX_SHARE)throw new IOException("File sharing unavailable");
+        byte[] fname=utf(safeName(name));if(fname.length>255)throw new IOException("Invalid name");
+        byte[] plain=ByteBuffer.allocate(2+fname.length+data.length).putShort((short)fname.length).put(fname).put(data).array();
+        long n=++shareSeq;if(n>10000)throw new IOException("Transfer limit");
+        byte[] sealed=cryptShare(Cipher.ENCRYPT_MODE,shareOut,"phone-to-pc",n,plain);
+        call("/share-put",new JSONObject().put("seq",n).put("data",Base64.encodeToString(sealed,Base64.NO_WRAP)));
+    }
+    synchronized FileOffer peekFile()throws Exception{
+        if(!sharing)throw new IOException("File sharing unavailable");
+        JSONObject r=call("/share-peek",new JSONObject());if(r.isNull("data"))return null;
+        long n=r.getLong("seq");String enc=r.getString("data");if(n<=receivedSeq||n>10000||enc.length()>701000)throw new IOException("Invalid offer");
+        byte[] plain=cryptShare(Cipher.DECRYPT_MODE,shareIn,"pc-to-phone",n,Base64.decode(enc,Base64.DEFAULT));
+        if(plain.length<3||plain.length>MAX_SHARE+257)throw new IOException("Invalid file");
+        ByteBuffer buffer=ByteBuffer.wrap(plain);int size=buffer.getShort()&65535;
+        if(size<1||size>255||buffer.remaining()<size||buffer.remaining()-size>MAX_SHARE)throw new IOException("Invalid offer");
+        byte[] name=new byte[size];buffer.get(name);byte[] bytes=new byte[buffer.remaining()];buffer.get(bytes);
+        return new FileOffer(n,safeName(new String(name,StandardCharsets.UTF_8)),bytes);
+    }
+    synchronized void discardFile(long n)throws Exception{call("/share-discard",new JSONObject().put("seq",n));receivedSeq=Math.max(receivedSeq,n);}
     void close(){try{call("/close",new JSONObject());}catch(Exception ignored){}}
 }

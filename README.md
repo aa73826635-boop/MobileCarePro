@@ -1,3 +1,6 @@
+# MobileCare Pro Ultimate 0.16 — attended file sharing
+This experimental Internet-only release provides consensual screen viewing plus explicit single-file offers up to 512 KiB in either direction. The recipient chooses whether and where to save. Screen clicks on the desktop identify a reference point and can be sent as an optional text guide; they never inject system touch. All sharing is transient, end-to-end encrypted, and requires a verified session. Older versions continue screen viewing but cannot use file offers.
+
 # MobileCare Pro Ultimate 0.15 — Internet only
 Open the desktop companion, create a seven-digit internet invitation, and enter it in Android. Compare the separate verification label using a trusted channel. Both people approve; Android then requests screen sharing and shows the sharing notification. Only screen viewing is supported remotely. The desktop dashboard listens only on loopback. No LAN discovery, direct IP, mobile file access, keyboard/touch, or reverse computer control is available. Local diagnostics and workshop tools remain available. Render Free may take time to wake up and has usage limits.
 
