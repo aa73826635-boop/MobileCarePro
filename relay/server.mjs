@@ -35,7 +35,7 @@ export function createPairingServer({now=Date.now,trustRender=false}={}){
   const server=createServer(async(req,res)=>{
     cleanup();
     if(req.url?.startsWith('/v2/'))return screen(req,res);
-    if(req.method==='GET'&&req.url==='/health')return send(res,200,{service:'MobileCare Pro pairing',version:2,stage:'attended-encrypted-screen',dataRelayEnabled:true,manualFileShare:true});
+    if(req.method==='GET'&&req.url==='/health')return send(res,200,{service:'MobileCare Pro pairing',version:2,stage:'attended-encrypted-screen',dataRelayEnabled:true,manualFileShare:true,sharedWorkshop:true});
     if(req.method!=='POST'||!req.url?.startsWith('/v1/'))return fail(res,404);
     const ip=trustRender?String(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
     if(!rate('global',480,60000)||!rate('ip:'+ip,90,60000))return fail(res,429);
