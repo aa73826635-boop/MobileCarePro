@@ -33,7 +33,7 @@ public class WorkshopActivity extends Activity {
         notes=d.col();note=d.label("لا توجد ملاحظات مشتركة",17,Design.INK,false);d.add(notes,note,8);d.add(content,notes,8);notes.setVisibility(View.GONE);
         help=d.col();d.add(help,d.label("يستطيع فني الدعم تحديد تبويب وكتابة ملاحظة وتغيير قائمة الفحص فقط. لا تستخدم المساحة لكلمات المرور. يمكنك إنهاؤها بالرجوع أو إيقاف التفاعل.",15,Design.MUTED,false),8);d.add(content,help,8);help.setVisibility(View.GONE);
         enable.setOnClickListener(v->{
-            if(!usable(ProjectionService.currentOnline())){status.setText("تحتاج جلسة 0.17 نشطة على الهاتف والكمبيوتر.");return;}
+            if(!usable(ProjectionService.currentOnline())){status.setText("تحتاج جلسة 0.17 أو أحدث نشطة على الهاتف والكمبيوتر.");return;}
             new AlertDialog.Builder(this).setTitle("تأكيد مشاركة المساحة").setMessage("أسمح للكمبيوتر بتغيير التبويب والملاحظات وقائمة الفحص هنا فقط، ما دمت على هذه الشاشة. لن يتحكم بأي تطبيق آخر أو إذن نظام.")
               .setNegativeButton("إلغاء",null).setPositiveButton("أوافق",(a,b)->begin()).show();
         });
@@ -63,8 +63,12 @@ public class WorkshopActivity extends Activity {
                     if(s!=null){last=s.seq;ui.post(()->{if(active(c,e,g)){applyState(s);ack.set(s.seq);}});}
                     Thread.sleep(2000);
                 }
-            }catch(Exception ex){ui.post(()->{if(generation==g)disable("توقفت المساحة؛ يمكنك طلب الموافقة مجددًا.");});}
-            finally{try{c.workStop(e);}catch(Exception ignored){}}
+            }catch(Exception ignored){}
+            finally{
+                // Local data must disappear even when remote cleanup is slow or fails.
+                ui.post(()->{if(generation==g)disable("توقفت المساحة؛ يمكنك طلب الموافقة مجددًا.",false);});
+                try{c.workStop(e);}catch(Exception ignored){}
+            }
         },"foreground-workshop").start();
     }
     private void applyState(OnlineClient.WorkState s){
@@ -76,13 +80,14 @@ public class WorkshopActivity extends Activity {
         note.setText(s.note.isEmpty()?"لا توجد ملاحظات مشتركة":s.note);
         status.setText("مساحة نشطة • تم تحديثها من الكمبيوتر");
     }
-    private void disable(String message){
+    private void disable(String message){disable(message,true);}
+    private void disable(String message,boolean notifyRelay){
         String e=epoch;OnlineClient c=client;generation++;epoch="";client=null;
         status.setText(message);enable.setEnabled(true);stop.setEnabled(false);
         // Erase ephemeral document locally as soon as consent stops.
         note.setText("لا توجد ملاحظات مشتركة");for(CheckBox b:checks)b.setChecked(false);
         checklist.setVisibility(View.VISIBLE);notes.setVisibility(View.GONE);help.setVisibility(View.GONE);tabTitle.setText("قائمة الفحص");
-        if(c!=null&&!e.isEmpty())new Thread(()->{try{c.workStop(e);}catch(Exception ignored){}},"workshop-stop").start();
+        if(notifyRelay&&c!=null&&!e.isEmpty())new Thread(()->{try{c.workStop(e);}catch(Exception ignored){}},"workshop-stop").start();
     }
     @Override protected void onResume(){super.onResume();visible=true;}
     @Override protected void onPause(){visible=false;disable("توقفت المشاركة التفاعلية عند مغادرة المساحة.");super.onPause();}

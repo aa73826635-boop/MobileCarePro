@@ -21,6 +21,7 @@ jobs:
           python3 -c "import pathlib,re; h=pathlib.Path('interface.html').read_text(); pathlib.Path('/tmp/mobilecare-interface.js').write_text(re.search(r'<script>(.*?)</script>',h,re.S).group(1))"
           node --check /tmp/mobilecare-interface.js
           node report_ui_test.js
+          node session_ui_test.js
       - working-directory: review-companion
         run: |
           mkdir -p ../out

@@ -19,8 +19,10 @@ func TestStopRevokesLocalStateAndRejectsLateUpdates(t *testing.T) {
 }
 
 func TestRelayErrorRevokesBeforeCleanupAndFrameEndpoint(t *testing.T){
- s:=&onlineScreen{status:"paired",seq:1,frame:[]byte("private")}
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ s:=&onlineScreen{cancel:cancel,status:"paired",seq:1,frame:[]byte("private")}
  s.update("error","relay lost")
+ if ctx.Err()==nil{t.Fatal("relay error left session operations enabled")}
  s.finishLocal("ended","cleanup")
  onlineMu.Lock();old:=currentOnline;currentOnline=s;onlineMu.Unlock()
  defer func(){onlineMu.Lock();currentOnline=old;onlineMu.Unlock()}()

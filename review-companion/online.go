@@ -101,13 +101,14 @@ func (s *onlineScreen) clearLocked(){
  s.code="";s.verification="";s.frame=nil;s.share=nil;s.workshop=nil;s.seq=0;s.expires=0
 }
 func (s *onlineScreen) finishLocal(status,note string){
- s.mu.Lock();defer s.mu.Unlock()
- if s.closed{return}
+ s.mu.Lock()
+ if s.closed{s.mu.Unlock();return}
  s.closed=true;s.clearLocked();s.status=status;s.note=note
+ cancel:=s.cancel;s.mu.Unlock()
+ if cancel!=nil{cancel()}
 }
 func (s *onlineScreen) stopLocal(){
  s.finishLocal("ended","تم إنهاء الجلسة")
- if s.cancel!=nil{s.cancel()}
 }
 func (s *onlineScreen) update(status,note string){
  if status=="error"{s.finishLocal(status,note);return}
