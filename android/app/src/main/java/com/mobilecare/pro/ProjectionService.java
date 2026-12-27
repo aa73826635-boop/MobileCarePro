@@ -42,7 +42,7 @@ public final class ProjectionService extends Service {
 
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i==null || "STOP".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(i==null || "STOP".equals(i.getAction())){end("تم إيقاف المشاركة");return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         if(!i.getBooleanExtra("online",false)){stopSelf();return START_NOT_STICKY;}
         try {
@@ -166,7 +166,9 @@ public final class ProjectionService extends Service {
         if(SystemClock.elapsedRealtime()>=deadline||power==null||!power.isInteractive()||lock==null||lock.isKeyguardLocked()){end("توقفت جلسة الإنترنت");return;}
         try{
             if(online==null||!online.paired()){end("انتهت الموافقة على الجلسة");return;}
+            if(stopped)return;
             byte[] frame=capture();if(!stopped&&frame!=null)online.send(frame);
+            if(stopped)return;
             status="المشاركة نشطة • عبر الإنترنت • عرض ومشاركة ملفات باختيارك";
         }catch(Exception e){end("انقطع اتصال الإنترنت؛ توقفت المشاركة");return;}
         if(!stopped)handler.postDelayed(this::onlineTick,1200);
@@ -210,7 +212,7 @@ public final class ProjectionService extends Service {
         }
     }
     private void closeRemote(PinnedClient c){try{if(c!=null&&!c.token.isEmpty())c.json("/stop",new JSONObject(),true);}catch(Exception ignored){}}
-    private void end(String message){status=message;stopped=true;stopSelf();}
+    private void end(String message){stopped=true;liveOnline=null;status=message;stopSelf();}
     @Override public void onDestroy(){
         stopped=true;active=false;liveOnline=null;
         if(controlRequested&&!keepAccess)TouchService.disableAfterSession();

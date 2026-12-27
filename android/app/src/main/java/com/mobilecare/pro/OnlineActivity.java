@@ -32,7 +32,7 @@ public class OnlineActivity extends Activity {
         Design d=new Design(this);LinearLayout body=d.col();setContentView(d.root(body));
         LinearLayout hero=d.card(body);hero.setBackground(d.hero());
         ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);logo.setContentDescription("الشرماني تك");LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(d.d(64),d.d(64));lp.gravity=android.view.Gravity.CENTER;hero.addView(logo,lp);
-        d.heading(hero,"MobileCare Pro • 0.17","الشرماني تك | دعم عن بُعد عبر الإنترنت");
+        d.heading(hero,"MobileCare Pro • 0.18","الشرماني تك | دعم عن بُعد عبر الإنترنت");
         status=d.label("أنشئ دعوة من برنامج الكمبيوتر.",15,Design.TEAL,true);d.add(hero,status,12);
         LinearLayout card=d.card(body);d.heading(card,"رمز الدعوة","أدخل رمز الدعوة المكوّن من 7 أرقام. يعمل على شبكات مختلفة عبر الإنترنت فقط.");
         code=d.field("0000000",true);code.setInputType(InputType.TYPE_CLASS_NUMBER);code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});d.add(card,code,12);
