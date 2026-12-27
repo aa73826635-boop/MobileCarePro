@@ -1,0 +1,34 @@
+name: MobileCare 0.18 Windows
+on:
+  push:
+    branches: [mobilecare-v018-2026-12-27-session-safety]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - working-directory: review-companion
+        run: go test -race ./...
+      - working-directory: review-companion
+        run: |
+          python3 -c "import pathlib,re; h=pathlib.Path('interface.html').read_text(); pathlib.Path('/tmp/mobilecare-interface.js').write_text(re.search(r'<script>(.*?)</script>',h,re.S).group(1))"
+          node --check /tmp/mobilecare-interface.js
+          node report_ui_test.js
+      - working-directory: review-companion
+        run: |
+          mkdir -p ../out
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o ../out/MobileCarePro-v0.18-Windows-x64-no-apk.exe .
+          (cd ../out && sha256sum *.exe > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilecare-v018-windows
+          path: out
+          if-no-files-found: error
+          retention-days: 7
