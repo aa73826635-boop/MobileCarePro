@@ -1,3 +1,6 @@
+# MobileCare Pro Ultimate 0.18.1 — desktop workshop privacy (experimental)
+Desktop-only patch, based on 0.18.0. Order CSV exports now respect the current search and status filter. The existing CSV columns stay in place, but customer name, phone and notes are empty by default. The owner may opt in for a single export and confirm the number of matching records. The option resets after an attempted export, filter changes and logout; CSV files are not encrypted, and other free-text fields may contain private information. No new permissions, network transmission, storage format, account, session or Android signing changes. Android 0.18.0 and versionCode 18 remain unchanged.
+
 # MobileCare Pro Ultimate 0.17 — attended file sharing
 This experimental Internet-only release provides consensual screen viewing plus explicit single-file offers up to 512 KiB in either direction. The recipient chooses whether and where to save. Screen clicks on the desktop identify a reference point and can be sent as an optional text guide; they never inject system touch. All sharing is transient, end-to-end encrypted, and requires a verified session. Older versions continue screen viewing but cannot use file offers.
 

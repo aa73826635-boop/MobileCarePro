@@ -66,3 +66,7 @@ No accessibility service or remote system touch is enabled.
 
 ### 0.17 — Foreground shared workshop
 A phone owner may explicitly enable a foreground-only MobileCare workspace. The technician can update a small note, three checklist items, and select one of three workspace panels. Updates use a separate authenticated encryption key and short-lived consent lease. Leaving the workspace immediately prevents further application of updates locally, clears the shared document, and requests revocation. No OS input injection, accessibility service, background control, other-app navigation, or arbitrary commands are supported. The workspace is not a general phone remote-control feature.
+
+
+## Desktop 0.18.1: order CSV exports
+The local owner can deliberately export only the orders matching the current search and status filters. Customer names, contact numbers and notes are empty by default. An explicit one-time opt-in and confirmation are required to include them. CSV is not encrypted, and device descriptions and other free-text fields may still contain personal information. Review the file before sharing it. No new data collection, transmission or database fields are introduced.
